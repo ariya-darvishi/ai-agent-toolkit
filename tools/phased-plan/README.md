@@ -19,13 +19,41 @@ Run `sh tools/phased-plan/examples/plan-read.sh` to inspect the bundled fictiona
 ╰─ ✓ All checked plan(s) passed structural checks.
 ```
 
-## Usage
+## Who Does What (CLI vs. Skill vs. Developer)
+
+| Actor | Role |
+| --- | --- |
+| **`phased-plan` CLI** | Scaffolds templates, validates structure/links (`check`), updates task counts, syncs `progress.md`, prints fresh-session prompts (**0 tokens**). |
+| **`phased-planning` Skill ([`SKILL.md`](SKILL.md))** | Performs bounded discovery, fills `Entry Anchors` (`file :: symbol()`) + `Follow Pattern` exemplars, freezes contracts, slices 50–100+ file features horizontally, executes approved phases. |
+| **You (Developer)** | Sets Goal, Scope, Business Rules, Non-Goals; answers Open Questions; approves contracts before coding; runs final verification. |
+
+## Usage & Step-by-Step Workflow
 
 ```sh
 phased-plan [common-options] [subcommand] [subcommand-options]
 ```
 
 Running `phased-plan` with no subcommand runs `status`.
+
+```sh
+# 1. Scaffold a new plan
+phased-plan init billing-refund --phases 2 --repo backend --model standard \
+  --title "Billing Refund" --goal "Allow authorized partial refunds" --non-goals "Email receipts" --overview
+
+# 2. Dashboard, inventory & structural validation
+phased-plan                           # Visual progress dashboard (status)
+phased-plan list                      # Compact table of all plans
+phased-plan check 01-billing-refund   # STRUCTURE OK | REVIEW | ERROR (exit 1)
+
+# 3. Generate & copy fresh-session prompt for the next open phase
+phased-plan next 01-billing-refund --copy
+
+# 4. Append, check off, or uncheck tasks (atomically syncs progress.md)
+phased-plan add-task 01-billing-refund 1 "Add concurrent retry test"
+phased-plan done 01-billing-refund 1 1
+phased-plan done 01-billing-refund 1 1 --undo
+phased-plan done 01-billing-refund 1 all --confirm-all
+```
 
 ## Common Switches (Allowed Before or After Any Subcommand)
 

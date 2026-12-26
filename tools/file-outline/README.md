@@ -12,6 +12,23 @@ This is a heuristic index for Kotlin, Rust, TypeScript, and JavaScript (`.kt`, `
 file-outline [options] <path> [paths...]
 ```
 
+### Common Commands
+
+```sh
+# Outline a single file, then read only the target slice
+file-outline tools/file-outline/examples/Tiny.kt
+sed -n '2,4p' tools/file-outline/examples/Tiny.kt
+
+# Outline a directory filtered by extension & depth
+file-outline src/ --ext .kt,.rs --max-depth 3
+
+# Include Kotlin @Preview functions (hidden by default to save tokens)
+file-outline src/ui/HomeScreen.kt --include-previews
+
+# Disable ANSI colors when piping output
+file-outline src/ui/HomeScreen.kt --no-color
+```
+
 ## Sample Output
 
 ```text

@@ -8,7 +8,7 @@ Visual showcase of every tool's real terminal output, token-math reference notes
 
 | Path | Description |
 | --- | --- |
-| **[`GUIDE.md`](GUIDE.md)** | **Complete User Guide** — Step-by-step installation, client setup (Antigravity, Claude Code, Cursor, Codex), 300K/1M context presets, daily lifecycle workflows, and troubleshooting. |
+| **[`GUIDE.md`](GUIDE.md)** | **Cross-Tool User Guide** — Unified installation, shared state/upgrades, Agent Skill prompt cheat sheet, daily lifecycle workflow, rollback, and troubleshooting (links into each `tools/<tool>/README.md`). |
 | **[`SHOWCASE.md`](SHOWCASE.md)** | **Output Gallery (All Tools at a Glance)** — Single-page showcase displaying authentic mock terminal outputs for all 6 custom CLIs (`code-review-prep`, `session-monitor`, `step-budget-hook.py`, `session-handoff`, `phased-plan`, `file-outline`) plus `ripgrep` and a full `code-review` chat report preview. |
 | [`formula.txt`](formula.txt) | Elementary arithmetic progression formula illustrating how repeated context growth and cache share impact cumulative session token cost. |
 | [`measurement.csv`](measurement.csv) | Optional blank CSV template for comparing before/after session token metrics on comparable engineering tasks. |

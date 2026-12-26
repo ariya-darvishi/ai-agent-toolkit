@@ -4,11 +4,32 @@ Read-only local usage, cache share, spike, compaction, and API-equivalent cost s
 
 `sh tools/session-monitor/examples/monitor.sh` reads a synthetic Codex fixture (`tests/fixtures/rollout-demo.jsonl`). Expect cumulative input 100,000, output 10,000, last input 10,000, `Reasoning n/a`, and fictional API estimates of `$0.40` overall and `$0.10` last. Omit pricing for unknown amounts. Install CLI + colocated [`SKILL.md`](SKILL.md) with `sh tools/session-monitor/install.sh --clients agy,cursor,claude` (or `./install.sh --only session-monitor`).
 
-## Usage
+## Supported Clients & Local Transcript Paths
+
+| Client | `--agent` | Local Transcript Path | Reported Metrics |
+| --- | --- | --- | --- |
+| **Claude Code (CLI)** | `claude` | `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl` | Exact token samples (`input + cache_read + cache_creation`), streaming `message.id` deduplication, sidechain filtering, `compact_boundary`, tool & MCP spikes |
+| **Codex** | `codex` | `$CODEX_HOME/sessions/**/rollout-*.jsonl` | Exact token samples, `model_context_window`, cache share, spikes, reasoning tokens (when present) |
+| **Antigravity App** | `agy` | `~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl` | `PLANNER_RESPONSE` usage (assumes separate uncached + `cache_read_tokens`), tool & MCP activity, spikes, compactions |
+| **Antigravity CLI** | `agy-cli` | `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` | Same schema assumptions as Antigravity App |
+| **Cursor** | `cursor` | `~/.cursor/projects/*/agent-transcripts/*/*.jsonl` | Transcript characters, observable tool events, and SQLite hook event counts (Cursor does not log local token counts) |
+
+## Usage & Common Commands
 
 ```sh
 session-monitor [options]
+
+session-monitor                                        # Latest modified session across all clients
+session-monitor --agent claude                         # Latest Claude Code CLI session
+session-monitor --agent agy --sid <id-or-prefix>       # Exact Antigravity session
+session-monitor --agent codex --by-model               # Codex breakdown by model/reasoning effort
+session-monitor --recent 8                             # Recent sessions table
+session-monitor --today                                # Local calendar-day totals (complete vs partial)
+session-monitor --health                               # Hook DB diagnostics (--doctor) & skill parity
+session-monitor --file tests/fixtures/rollout-demo.jsonl --price 2.5,0.25,15
 ```
+
+> **Explicit pricing setup:** Copy [`pricing.example.json`](pricing.example.json) to `~/.local/state/token-guide-v2/pricing.json` (keyed by exact model ID) or pass `--pricing` / `--price`. Cache write charges, tiers, quotas, and taxes are not modeled; confirm real billing in your provider dashboard.
 
 ## Sample Output
 

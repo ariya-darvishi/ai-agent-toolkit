@@ -6,11 +6,49 @@ From the repository root install CLI + colocated [`SKILL.md`](SKILL.md) with `sh
 
 ## Quick Standalone Terminal Recovery (0 Tokens — When Quota Hits)
 
+Before your first save inside any Git repository, ensure `.handoffs/` is gitignored and has zero tracked files (`session-handoff` refuses to write otherwise):
+
+```sh
+echo '.handoffs/' >> .gitignore
+sh tools/session-handoff/examples/check-ignore.sh
+```
+
+When your hourly/weekly quota runs out mid-task and you cannot invoke any AI agent, open a regular terminal in your repository:
+
 ```sh
 cd /path/to/your/repo
-session-handoff --sessions                         # list newest local sessions with timestamps & previews
+session-handoff --sessions                         # list newest local sessions (timestamps + first & last prompts)
 session-handoff --pick --emergency --dry-run       # pick the interrupted session & preview full recovery pack
-session-handoff --pick --emergency --copy          # save checkpoint & copy cross-model Resume Prompt
+session-handoff --pick --emergency \
+  --note "Stopped mid-refactor on quota reset; keep API v2 stable" \
+  --repos ../demo-backend ../demo-crm \
+  --with-patch --copy                              # save multi-repo pack + secret-scanned patch & copy Resume Prompt
+```
+
+What `--emergency` adds automatically (still **0 tokens**):
+- **Last 4 redacted turns (`--tail 4`)** so the next model sees the exact interrupted micro-step.
+- **Tool & Command Ledger + User Constraints:** Edited/read files, failed commands, and EN/FA user corrections so the incoming model avoids repeating dead ends.
+- **Semantic Git Context:** `git diff --stat`, function/class `@@ ... @@` hunk headers, declaration outlines for untracked source files, and optional secret-scanned `.patch` (`--with-patch`).
+- **Auto-plan detection (`--auto-plan`) + Antigravity `brain/*/task.md` import** and a cross-model Resume Prompt.
+
+## Everyday & Manual Workflows
+
+```sh
+# Everyday checkpoint flow
+session-handoff --dry-run          # Always preview first
+session-handoff                    # Save checkpoint into .handoffs/
+session-handoff --resume --copy    # Copy ONLY the Resume Prompt to clipboard
+session-handoff --list             # List saved handoffs in .handoffs/
+
+# Manual checkpoint with zero transcript scanning (private/offline repos)
+session-handoff --no-transcript --dry-run \
+  --goal "Implement partial refunds" \
+  --done "Added backend refund endpoint" \
+  --todo "Add concurrent retry tests" \
+  --verify "pytest tests/test_refunds.py"
+
+# Link saved checkpoint directly into an active plan's progress.md
+session-handoff --plan 01-billing-refund --sync-progress
 ```
 
 ## Sample Output (`session-handoff --sessions`)

@@ -27,6 +27,46 @@ Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_comman
 ╰─ Fail-open hook · run `sh tools/step-budget/smoke-test.sh` for offline verification
 ```
 
+## 3-Tier Escalation Ladder & Context Window Presets
+
+Every alert displays a 10-block budget gauge, safe `Recent tools:` attribution (file basenames, command names, and `mcp:<server>/<tool>`), a concrete `What to do` action, and a one-line `Inspect:` command:
+
+| Tier | Badge | Default Trigger | Action (After Current Reply Finishes) |
+| --- | --- | --- | --- |
+| **Tier 1** | `🟡 WATCH` | `80,000` (`CTX_SOFT`), `+25K` jump, or `HIGH UNCACHED INPUT` below ceiling | Finish the current step, narrow large reads, avoid starting a new task here. |
+| **Tier 2** | `🟠 COMPACT / WRAP UP` | `110,000` (`CTX_HARD`), repeating every `50,000` (`CTX_REPEAT`) | Run `/compact` (or `/summarize` in Cursor) for a small remaining step, or run `session-handoff --dry-run`. |
+| **Tier 3** | `🔴 HANDOFF RECOMMENDED` | `176,000` (`CTX_CRITICAL`, default `1.6× hard`) | Stop expanding this chat; run `session-handoff --agent <client> --sid <id> --emergency --copy` and open a fresh session. |
+
+### Recommended Presets by Model Context Window
+
+| Model Context Window | `--soft-tokens` | `--hard-tokens` | `--critical-tokens` | `--repeat-tokens` | `--cooldown-steps` |
+| --- | --- | --- | --- | --- | --- |
+| **Default / 128K–200K** | `80,000` | `110,000` | `176,000` | `50,000` | `4` |
+| **300K (balanced)** | `120,000` | `165,000` | `225,000` | `50,000` | `4` |
+| **300K (strict quota-saving)** | `100,000` | `140,000` | `195,000` | `45,000` | `4` |
+| **1M (large repo, quota-guarded)** | `150,000` | `220,000` | `320,000` | `80,000` | `5` |
+
+### Quick Setup, Diagnostics & Reset
+
+```sh
+# Generate ready-to-merge hook JSON for your client (never overwrite existing config!)
+python3 tools/step-budget/config.py agy
+python3 tools/step-budget/config.py claude
+python3 tools/step-budget/config.py codex
+python3 tools/step-budget/config.py cursor --cursor-mode ask
+
+# Example: 300K balanced Antigravity preset
+python3 tools/step-budget/config.py agy \
+  --soft-tokens 120000 --hard-tokens 165000 --critical-tokens 225000 \
+  --repeat-tokens 50000 --cooldown-steps 4
+
+# Diagnostics, per-session reset & smoke tests
+step-budget-hook.py --doctor
+sh tools/step-budget/reset-agy.sh <CONVERSATION_ID>
+sh tools/step-budget/reset-claude.sh <SESSION_ID>
+sh tools/step-budget/smoke-test.sh
+```
+
 ## `step-budget-hook.py` Switches
 
 ```sh

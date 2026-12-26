@@ -257,7 +257,7 @@ python3 tools/step-budget/config.py cursor --cursor-mode ask
 python3 tools/step-budget/config.py codex
 ```
 
-Merge the printed JSON entry into your client's hook configuration (for Claude Code, merge under `"hooks"` inside `~/.claude/settings.json` or `.claude/settings.json`; never overwrite existing entries). See **[`docs/GUIDE.md` — Section 4](docs/GUIDE.md#4-step-budget-hookpy--automatic-3-tier-context-budget-warnings)** for exact file locations and 300K/1M context threshold presets.
+Merge the printed JSON entry into your client's hook configuration (for Claude Code, merge under `"hooks"` inside `~/.claude/settings.json` or `.claude/settings.json`; never overwrite existing entries). See **[`tools/step-budget/README.md`](tools/step-budget/README.md#recommended-presets-by-model-context-window)** for 300K/1M context threshold presets and exact client config paths.
 
 ---
 
@@ -308,4 +308,4 @@ ai-agent-toolkit/
 
 ## Next Step
 
-Read **[`docs/GUIDE.md`](docs/GUIDE.md)** for full step-by-step setup, detailed walkthroughs of all 6 CLIs and 4 Skills, real-world workflows, and troubleshooting.
+Read **[`docs/GUIDE.md`](docs/GUIDE.md)** for cross-tool installation, daily engineering lifecycle workflows, rollback, and troubleshooting — or open any tool's dedicated `tools/<tool>/README.md` for full switches and examples.
