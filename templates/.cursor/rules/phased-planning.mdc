@@ -1,0 +1,8 @@
+---
+description: Continue a scoped phase
+globs: "plans/**/*.md"
+alwaysApply: false
+---
+Use progress.md and the current task file first. Check shared contracts as needed.
+Keep the handoff within eight nonblank lines. Retain changed paths and pending checks.
+Never mark an unverified claim as tested.

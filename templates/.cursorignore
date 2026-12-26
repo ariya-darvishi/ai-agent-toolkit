@@ -1,0 +1,7 @@
+# Defense in depth only. Also limit filesystem and terminal permissions.
+.env
+.env.*
+*.pem
+*.key
+.handoffs/
+graphify-out/
