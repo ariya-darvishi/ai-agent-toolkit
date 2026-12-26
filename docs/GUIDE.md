@@ -58,7 +58,7 @@ Add both bin directories to your shell `PATH` (persist in `~/.zshrc` or `~/.bash
 
 ```sh
 export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
-command -v file-outline session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep
+command -v file-outline session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep
 ```
 
 ### Option B — Install Individual Modules Only
@@ -72,6 +72,7 @@ Every utility is standalone and can be installed or run without the others:
 ./install.sh --only session-handoff --clients agy,cursor,claude
 ./install.sh --only phased-plan --clients agy,cursor,claude
 sh tools/code-review/install.sh agy cursor claude
+sh tools/mobile-app-review/install.sh all   # or `cli` for standalone terminal without AI agents
 ```
 
 You can also execute any script straight from its folder without installing (e.g., `python3 tools/session-monitor/session-monitor.py --help`).
@@ -96,6 +97,7 @@ Each module keeps its own full reference, CLI switches, environment variables, s
 | **`session-handoff`** | [`tools/session-handoff/README.md`](../tools/session-handoff/README.md) | `.gitignore` setup, `--pick --emergency` zero-token quota recovery, multi-repo & patch options |
 | **`phased-plan`** | [`tools/phased-plan/README.md`](../tools/phased-plan/README.md) | CLI vs. Skill vs. Developer workflow, scaffolding, validation, sync & [practice demo](../tools/phased-plan/demo/README.md) |
 | **`code-review` & `code-review-prep`** | [`tools/code-review/README.md`](../tools/code-review/README.md) | Chat modes (`quick`/`standard`/`deep`), full sample report, deterministic A–F grading & `.codereview.md`/`.codereview.json` templates |
+| **`mobile-app-review` & `mobile-review-prep`** | [`tools/mobile-app-review/README.md`](../tools/mobile-app-review/README.md) | 360° Android/iOS/KMP/Swift-Android audit, 12 surgical `--focus` domains, standalone terminal CLI, Android↔iOS `parity` & 4-team A–F scorecard |
 | **Repo Templates (`templates/`)** | [`templates/README.md`](../templates/README.md) | Drop-in `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.claude/rules/`, `.claude/settings.json`, `.cursorignore`, `.graphifyrc` |
 | **Optional 3rd-Party Integrations** | [`integrations/README.md`](../integrations/README.md) | Setup helpers for `ripgrep` (`rg`), `Graphify`, `RTK`, and `Context Mode MCP` |
 
@@ -111,6 +113,7 @@ All four skills pair compact `SKILL.md` instructions with local zero-token CLI h
 | **`session-handoff`** | *"Use `session-handoff` to pause cleanly, preview with `session-handoff --dry-run`, save the checkpoint, and return the Resume Prompt."* · Claude Code: `/session-handoff` |
 | **`session-monitor`** | *"Use `session-monitor` on this session and advise whether to continue, `/compact`, or run `session-handoff`."* · Claude Code: `/session-monitor` |
 | **`code-review`** | *"Use `code-review` (standard / quick / deep security) to review this branch against `main`."* · Claude Code: `/code-review` |
+| **`mobile-app-review`** | *"Use `mobile-app-review` (`full`, `design`, `release`, `parity`, or `--focus icons,components`) to audit this mobile app."* · Claude Code: `/mobile-app-review` |
 
 ---
 

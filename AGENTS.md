@@ -3,7 +3,7 @@
 Repository working agreement for coding agents and contributors (Antigravity, Claude Code, Cursor, and Codex) working on **`ai-agent-toolkit`**. *(Root `CLAUDE.md` imports this file via `@AGENTS.md`.)*
 
 ## Repository Map
-- **Self-Contained Tools & Skills (`tools/`):** `code-review/` (Python 3.9+ stdlib + 9 checklists), `file-outline/`, `phased-plan/` (incl. `SKILL.md` + `demo/plans/`), `session-handoff/` (`SKILL.md`), `session-monitor/` (`SKILL.md`), `step-budget/` (Python 3.10+ stdlib)
+- **Self-Contained Tools & Skills (`tools/`):** `code-review/` (Python 3.9+ stdlib + 9 checklists), `mobile-app-review/` (Python 3.9+ stdlib + 12 modular checklists for Android/iOS/KMP/Swift-Android), `file-outline/`, `phased-plan/` (incl. `SKILL.md` + `demo/plans/`), `session-handoff/` (`SKILL.md`), `session-monitor/` (`SKILL.md`), `step-budget/` (Python 3.10+ stdlib)
 - **Project Templates (`templates/`):** Drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, `.agents/`, ignore files, `.graphifyrc`
 - **Optional Third-Party Integrations (`integrations/`):** `context-mode/` (incl. `fixtures/gradle-debug.log`), `rtk/`, `graphify/`, `ripgrep/`
 - **Docs & Output Gallery (`docs/`):** `GUIDE.md`, `SHOWCASE.md`, `formula.txt`, `measurement.csv`, `verify.sh`
@@ -26,7 +26,7 @@ Repository working agreement for coding agents and contributors (Antigravity, Cl
 Run before reporting completion (all tests execute in disposable temp directories without modifying live `$HOME`):
 ```sh
 python3 tests/check.py                                # Full suite (requires Python 3.10+; includes handoff.py & smoke-test.sh)
-sh -n install.sh tools/code-review/install.sh         # POSIX shell syntax check
+sh -n install.sh tools/code-review/install.sh tools/mobile-app-review/install.sh   # POSIX shell syntax check
 python3 tools/code-review/scripts/review-prep.py \
   --score '{"correctness":96,"security":100,"architecture":94,"tests":92,"performance":96,"maintainability":94}'
 ```

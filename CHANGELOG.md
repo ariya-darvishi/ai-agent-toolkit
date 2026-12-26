@@ -15,11 +15,25 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
 | [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
+| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.0.0` | `mobile-app-review/v1.0.0` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[mobile-app-review/v1.0.0]` — 2026-12-26
+
+### Added
+- **New 360° Mobile App Review tool & Agent Skill (`tools/mobile-app-review/`):**
+  - Standalone zero-dependency Python 3.9+ CLI (`mobile-review-prep`) usable directly in plain terminals/CI without an AI agent (`--format terminal|markdown|json`, `--checklist`, `--baseline`, `--fail-on p0|p1|p2`, `--score`) AND as a Progressive-Disclosure Agent Skill across Antigravity (`agy`), Claude Code (`claude`), Cursor, and Codex (`--clients cli|agy|cursor|codex|claude|all`).
+  - Orthogonal 3-axis detection (`targetPlatforms`, `codeStacks`, `uiFrameworks`) supporting **Kotlin Android**, **Swift iOS**, **KMP / Compose Multiplatform (Android + iOS)**, **Swift-on-Android (Skip / Swift Android SDK)**, and **Dual-Native** (`--android` + `--ios`) repositories.
+  - **12 surgical modular domains (`--focus`)** with 1-to-1 progressive-disclosure checklists (`references/01..12.md`): `engineering`, `security-store`, `performance`, `ui-ux`, `components`, `icons`, `product`, `marketing`, `psychology`, `a11y-rtl`, `chaos`, and `parity`, plus 7 team presets (`quick`, `tech`, `design`, `growth`, `release`, `parity`, `full`) and a 4-team executive A–F scorecard.
+  - Cross-platform Android ↔ iOS parity engine (analytics event naming drift, localization keys, deep links, permissions, feature flags) that recognizes KMP `commonMain` & Swift-Android shared code without false mismatches.
+  - Optional L2 screenshot/snapshot indexing (`--screenshots`), L3 report ingestion (`--sarif`, `--lint-xml`, `--junit`), symlink traversal protection, and `.mobile-review.json`/`.mobile-review.md` project profiles.
+- Offline end-to-end tests across all 4 mobile topologies, standalone `cli`-only install, and all 4 AI clients in [`tests/mobile_review.py`](tests/mobile_review.py) (wired into [`tests/check.py`](tests/check.py)).
 
 ---
 

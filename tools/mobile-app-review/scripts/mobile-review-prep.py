@@ -1,0 +1,1914 @@
+#!/usr/bin/env python3
+"""Zero-dependency 360-degree Mobile App Review CLI (Android, iOS, KMP/CMP & Swift-Android).
+
+Works standalone in any terminal or CI pipeline (no AI agent required) AND as the
+zero-token pre-scanner & deterministic grader for the `mobile-app-review` Agent Skill.
+Python 3.9+ standard library only. Strictly offline & read-only.
+"""
+
+__version__ = "1.0.0"
+
+import argparse
+from collections import Counter, defaultdict
+import fnmatch
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+# --- Focus Modules (11 Core Domains + Cross-Platform Parity) ---
+
+FOCUS_MODULES = {
+    "engineering": {
+        "ref": "01-engineering-architecture.md",
+        "team": "engineering",
+        "weight": 15,
+        "title": "Engineering & Architecture",
+    },
+    "security-store": {
+        "ref": "02-security-privacy-store.md",
+        "team": "security_store",
+        "weight": 18,
+        "title": "Security, Privacy & Store Compliance",
+    },
+    "performance": {
+        "ref": "03-performance-stability.md",
+        "team": "engineering",
+        "weight": 10,
+        "title": "Performance & Stability",
+    },
+    "ui-ux": {
+        "ref": "04-design-ui-ux-native.md",
+        "team": "design_ux",
+        "weight": 10,
+        "title": "UI/UX & Native Idioms",
+    },
+    "components": {
+        "ref": "05-components-placement.md",
+        "team": "design_ux",
+        "weight": 9,
+        "title": "Components & Placement",
+    },
+    "icons": {
+        "ref": "06-iconography.md",
+        "team": "design_ux",
+        "weight": 6,
+        "title": "Iconography & Signifiers",
+    },
+    "product": {
+        "ref": "07-product-monetization.md",
+        "team": "product_growth",
+        "weight": 8,
+        "title": "Product & Monetization",
+    },
+    "marketing": {
+        "ref": "08-marketing-growth-analytics.md",
+        "team": "product_growth",
+        "weight": 7,
+        "title": "Marketing, Growth & Analytics",
+    },
+    "psychology": {
+        "ref": "09-psychology-ethics.md",
+        "team": "product_growth",
+        "weight": 6,
+        "title": "UX Psychology & Ethics",
+    },
+    "a11y-rtl": {
+        "ref": "10-accessibility-rtl-l10n.md",
+        "team": "design_ux",
+        "weight": 7,
+        "title": "Accessibility, i18n & RTL",
+    },
+    "chaos": {
+        "ref": "11-realworld-device-chaos.md",
+        "team": "engineering",
+        "weight": 4,
+        "title": "Real-World & Chaos Resilience",
+    },
+    "parity": {
+        "ref": "12-cross-platform-parity.md",
+        "team": "product_growth",
+        "weight": 0,  # Included dynamically when dual-platform parity is scored
+        "title": "Cross-Platform Parity (Android <-> iOS)",
+    },
+}
+
+MODULE_ORDER = list(FOCUS_MODULES.keys())
+
+TEAM_LABELS = {
+    "engineering": "Engineering & Performance",
+    "security_store": "Security, Privacy & Store",
+    "design_ux": "Design, UI/UX, Icons & a11y",
+    "product_growth": "Product, Growth & Psychology",
+}
+
+PRESET_MODES = {
+    "quick": ["engineering", "security-store", "performance", "a11y-rtl"],
+    "tech": ["engineering", "security-store", "performance", "chaos"],
+    "design": ["ui-ux", "components", "icons", "a11y-rtl"],
+    "growth": ["product", "marketing", "psychology"],
+    "release": ["security-store", "performance", "marketing", "chaos"],
+    "parity": ["parity"],
+    "full": [m for m in MODULE_ORDER if m != "parity"],
+}
+
+DEDUCTION_BLOCKER = 35
+DEDUCTION_MAJOR = 15
+DEDUCTION_MINOR = 5
+DEDUCTION_NIT = 1
+SEV_RANK = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+
+IGNORED_DIRS = {
+    ".git",
+    ".gradle",
+    ".idea",
+    ".kotlin",
+    ".build",
+    ".swiftpm",
+    ".skip",
+    ".venv",
+    "venv",
+    "node_modules",
+    "build",
+    "DerivedData",
+    "Pods",
+    "Carthage",
+    "dist",
+    "target",
+    "__pycache__",
+    "graphify-out",
+    ".handoffs",
+}
+
+SOURCE_EXTS = {".kt", ".kts", ".java", ".swift", ".m", ".mm", ".h", ".xml", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements", ".yml", ".yaml", ".env", ".json", ".gradle"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_SCAN_BYTES = 512 * 1024
+MAX_REPORT_BYTES = 20 * 1024 * 1024
+MAX_CACHE_BYTES = 32 * 1024 * 1024
+_TEXT_CACHE = {}
+_TEXT_CACHE_BYTES = 0
+
+PERSIAN_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+# --- Styling & ANSI Box Helpers ---
+
+
+class Style:
+    def __init__(self, enabled):
+        self.enabled = enabled
+
+    def _w(self, code, text):
+        return f"\x1b[{code}m{text}\x1b[0m" if self.enabled else str(text)
+
+    def bold(self, t): return self._w("1", t)
+    def dim(self, t): return self._w("2", t)
+    def red(self, t): return self._w("1;31", t)
+    def green(self, t): return self._w("1;32", t)
+    def yellow(self, t): return self._w("1;33", t)
+    def cyan(self, t): return self._w("1;36", t)
+    def white(self, t): return self._w("1;37", t)
+    def gray(self, t): return self._w("90", t)
+
+
+def make_style(color_mode="auto"):
+    if color_mode == "always":
+        return Style(True)
+    if color_mode == "never" or os.environ.get("NO_COLOR") is not None:
+        return Style(False)
+    return Style(sys.stdout.isatty())
+
+
+def vis_len(text):
+    clean = ANSI_RE.sub("", str(text))
+    # Approximate wide glyphs (emojis) as 2 columns for neat card borders
+    w = 0
+    for ch in clean:
+        w += 2 if ord(ch) > 0x1F000 else 1
+    return w
+
+
+def card_top(title, right_text, st, width=82):
+    dashes = max(3, width - vis_len(title) - vis_len(right_text) - 5)
+    return f"{st.gray('╭─')} {st.cyan(title)} {st.gray('─' * dashes)} {right_text}"
+
+
+def card_sec(title, st, width=82):
+    dashes = max(3, width - vis_len(title) - 4)
+    return f"{st.gray('├─')} {st.cyan(title)} {st.gray('─' * dashes)}"
+
+
+def card_row(label, value, st, label_w=13):
+    return f"{st.gray('│')}  {st.dim(f'{label:<{label_w}}')} {value}"
+
+
+def card_line(text, st):
+    return f"{st.gray('│')}  {text}"
+
+
+def card_end(text, st):
+    return f"{st.gray('╰─')} {text}"
+
+
+def render_bar(score, width, st):
+    filled = max(0, min(width, round(score / 100.0 * width)))
+    bar = "█" * filled + "░" * (width - filled)
+    col = st.green if score >= 85 else (st.yellow if score >= 65 else st.red)
+    return f"{st.gray('[')}{col(bar)}{st.gray(']')}"
+
+
+# --- Config & File Collection ---
+
+
+def load_project_config(root, config_path=None, disabled=False):
+    cfg = {
+        "present": False,
+        "path": None,
+        "hasMd": (root / ".mobile-review.md").is_file(),
+        "domain": "general",
+        "rtlSupport": "auto",
+        "persianDigits": "auto",
+        "hasIap": "auto",
+        "hasAuth": "auto",
+        "hasAds": "auto",
+        "designSystem": {},
+        "analyticsWrappers": [],
+        "ignorePaths": [],
+        "ignoreRules": [],
+        "warning": None,
+    }
+    if disabled:
+        return cfg
+    cpath = Path(config_path) if config_path else (root / ".mobile-review.json")
+    if not cpath.is_file():
+        return cfg
+    cfg["present"] = True
+    cfg["path"] = str(cpath.name)
+    try:
+        raw = json.loads(cpath.read_text(encoding="utf-8", errors="replace"))
+        if not isinstance(raw, dict):
+            cfg["warning"] = "Config must be a JSON object"
+            return cfg
+        for key in ("domain", "rtlSupport", "persianDigits", "hasIap", "hasAuth", "hasAds"):
+            if key in raw:
+                cfg[key] = raw[key]
+        if isinstance(raw.get("designSystem"), dict):
+            cfg["designSystem"] = raw["designSystem"]
+        for lkey in ("analyticsWrappers", "ignorePaths", "ignoreRules"):
+            if isinstance(raw.get(lkey), list):
+                cfg[lkey] = [str(x) for x in raw[lkey]]
+    except Exception as exc:
+        cfg["warning"] = f"Failed to parse {cpath.name}: {exc}"
+    return cfg
+
+
+def is_ignored_path(rel_posix, ignore_globs):
+    for pat in ignore_globs:
+        if fnmatch.fnmatch(rel_posix, pat) or fnmatch.fnmatch(Path(rel_posix).name, pat):
+            return True
+    return False
+
+
+def is_test_path(rel_posix):
+    low = rel_posix.lower()
+    parts = set(low.split("/"))
+    if parts & {"test", "tests", "androidtest", "commontest", "iostest", "uitests", "unittests", "fixtures", "mocks"}:
+        return True
+    name = Path(low).name
+    return any(name.endswith(s) for s in ("test.kt", "tests.kt", "spec.kt", "test.swift", "tests.swift", "spec.swift", "test.java"))
+
+
+def _is_within_root(path_obj, root_resolved):
+    try:
+        resolved = path_obj.resolve()
+        return resolved == root_resolved or root_resolved in resolved.parents
+    except OSError:
+        return False
+
+
+def walk_project_files(root, path_filters=None, ignore_globs=None):
+    root = Path(root).resolve()
+    ignore_globs = ignore_globs or []
+    files = []
+    skipped_ignored = 0
+    if not root.exists():
+        return files, skipped_ignored
+
+    if path_filters:
+        candidates = []
+        for pf in path_filters:
+            p = Path(pf)
+            if not p.is_absolute():
+                p = root / pf
+            if p.is_symlink() or not _is_within_root(p, root):
+                continue
+            p = p.resolve()
+            if p.is_file():
+                candidates.append(p)
+            elif p.is_dir():
+                for dp, dns, fns in os.walk(p):
+                    dns[:] = [d for d in dns if d not in IGNORED_DIRS and not (Path(dp) / d).is_symlink()]
+                    for fn in fns:
+                        fp = Path(dp) / fn
+                        if not fp.is_symlink() and _is_within_root(fp, root):
+                            candidates.append(fp)
+        seen = set()
+        for fp in candidates:
+            if fp in seen:
+                continue
+            seen.add(fp)
+            try:
+                rel = fp.relative_to(root).as_posix()
+            except ValueError:
+                rel = fp.name
+            if is_ignored_path(rel, ignore_globs):
+                skipped_ignored += 1
+                continue
+            files.append((fp, rel))
+        return files, skipped_ignored
+
+    for dp, dns, fns in os.walk(root):
+        dp_path = Path(dp)
+        # Record .xcodeproj/.xcworkspace markers from `dns` without extra os.listdir()
+        next_dns = []
+        for d in sorted(dns):
+            if d in IGNORED_DIRS:
+                continue
+            d_path = dp_path / d
+            if d_path.is_symlink():
+                continue
+            if d.endswith(".xcodeproj") or d.endswith(".xcworkspace"):
+                rel_m = d_path.relative_to(root).as_posix()
+                files.append((d_path, rel_m))
+            else:
+                next_dns.append(d)
+        dns[:] = next_dns
+        for fn in sorted(fns):
+            fp = dp_path / fn
+            if fp.is_symlink() or not _is_within_root(fp, root):
+                continue
+            rel = fp.relative_to(root).as_posix()
+            if is_ignored_path(rel, ignore_globs):
+                skipped_ignored += 1
+                continue
+            files.append((fp, rel))
+    return files, skipped_ignored
+
+
+def read_text_safe(path):
+    global _TEXT_CACHE_BYTES
+    key = str(path)
+    if key in _TEXT_CACHE:
+        return _TEXT_CACHE[key]
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ""
+        sz = path.stat().st_size
+        if sz > MAX_SCAN_BYTES:
+            return ""
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if _TEXT_CACHE_BYTES + sz <= MAX_CACHE_BYTES:
+            _TEXT_CACHE[key] = text
+            _TEXT_CACHE_BYTES += sz
+        return text
+    except OSError:
+        return ""
+
+
+def strip_line_comment(line, ext):
+    s = line.strip()
+    if ext in {".kt", ".kts", ".java", ".swift", ".m", ".mm", ".h", ".gradle"}:
+        if s.startswith("//") or s.startswith("/*") or s.startswith("*"):
+            return ""
+    elif ext in {".xml", ".plist", ".xcprivacy", ".entitlements"}:
+        if s.startswith("<!--"):
+            return ""
+    return line
+
+
+# --- Orthogonal 3-Axis Topology Detection ---
+
+
+def detect_topology(roots_info):
+    """Decouple targetPlatforms, codeStacks, and uiFrameworks across all 4 mobile topologies."""
+    target_platforms = set()
+    code_stacks = set()
+    ui_frameworks = set()
+    has_persian_arabic = False
+    has_iap_signal = False
+    has_auth_signal = False
+    has_ads_signal = False
+    has_fastlane_meta = False
+    has_privacy_manifest = False
+
+    for entry in roots_info:
+        hint_platform = entry.get("hint")  # "android", "ios", or None
+        if hint_platform in ("android", "ios"):
+            target_platforms.add(hint_platform)
+        for fp, rel in entry["files"]:
+            low = rel.lower()
+            name = fp.name
+            ext = fp.suffix.lower()
+
+            if "fastlane/metadata/" in low:
+                has_fastlane_meta = True
+            if name == "AndroidManifest.xml":
+                target_platforms.add("android")
+            if name == "Info.plist" or name.endswith(".xcodeproj") or name.endswith(".xcworkspace"):
+                target_platforms.add("ios")
+            if name == "PrivacyInfo.xcprivacy":
+                target_platforms.add("ios")
+                has_privacy_manifest = True
+            if name in ("skip.yml", "Skip.env"):
+                code_stacks.add("swift-android")
+                target_platforms.add("android")
+                target_platforms.add("ios")
+            if "/commonmain/" in f"/{low}" or "/iosmain/" in f"/{low}" or "/applemain/" in f"/{low}":
+                code_stacks.add("kmp")
+                if "/iosmain/" in f"/{low}" or "/applemain/" in f"/{low}":
+                    target_platforms.add("ios")
+            if "/androidmain/" in f"/{low}":
+                code_stacks.add("kmp")
+                target_platforms.add("android")
+            if "/res/layout/" in f"/{low}" and ext == ".xml":
+                ui_frameworks.add("android-views-xml")
+                target_platforms.add("android")
+
+            if ext not in SOURCE_EXTS or not fp.is_file():
+                continue
+            text = read_text_safe(fp)
+            if not text:
+                continue
+
+            if not has_persian_arabic and PERSIAN_ARABIC_RE.search(text):
+                has_persian_arabic = True
+
+            if ext in (".gradle", ".kts"):
+                if re.search(r"com\.android\.(application|library)", text):
+                    target_platforms.add("android")
+                if re.search(r'kotlin\s*\(\s*["\']multiplatform["\']\s*\)|org\.jetbrains\.kotlin\.multiplatform', text):
+                    code_stacks.add("kmp")
+                if re.search(r"iosX64|iosArm64|iosSimulatorArm64|cocoapods", text):
+                    target_platforms.add("ios")
+                if "org.jetbrains.compose" in text or "compose.multiplatform" in text:
+                    code_stacks.add("compose-multiplatform")
+                    ui_frameworks.add("compose-multiplatform")
+                if "androidx.compose" in text or "compose = true" in text:
+                    ui_frameworks.add("jetpack-compose")
+                    target_platforms.add("android")
+
+            if name == "Package.swift":
+                if re.search(r"skip|skip-ui|skip-fuse|swift-android|Android", text):
+                    code_stacks.add("swift-android")
+                    target_platforms.add("android")
+                if re.search(r"\.iOS\(", text):
+                    target_platforms.add("ios")
+
+            if ext in (".kt", ".java"):
+                if "/commonmain/" not in f"/{low}" and "/iosmain/" not in f"/{low}":
+                    code_stacks.add("kotlin-android")
+                if "@Composable" in text:
+                    if "/commonmain/" in f"/{low}" or "org.jetbrains.compose" in text:
+                        ui_frameworks.add("compose-multiplatform")
+                    else:
+                        ui_frameworks.add("jetpack-compose")
+                if re.search(r"BillingClient|com\.android\.billingclient|PurchaseUpdatedListener", text):
+                    has_iap_signal = True
+                if re.search(r"GoogleSignIn|FirebaseAuth|SignIn|LoginScreen|AuthRepository|signUp|registerAccount", text):
+                    has_auth_signal = True
+                if re.search(r"com\.google\.android\.gms\.ads|AdView|InterstitialAd", text):
+                    has_ads_signal = True
+
+            if ext == ".swift":
+                if re.search(r"#if\s+os\(Android\)|#if\s+SKIP|import\s+SkipUI|import\s+SkipFuse|import\s+AndroidLogging", text):
+                    code_stacks.add("swift-android")
+                    target_platforms.add("android")
+                    if "import SkipUI" in text or "#if SKIP" in text:
+                        ui_frameworks.add("skipui")
+                if "import SwiftUI" in text:
+                    ui_frameworks.add("swiftui")
+                if "import UIKit" in text:
+                    ui_frameworks.add("uikit")
+                if "swift-android" not in code_stacks or re.search(r"import\s+(SwiftUI|UIKit|StoreKit|Foundation)", text):
+                    code_stacks.add("swift-ios")
+                if re.search(r"import\s+StoreKit|SKPaymentQueue|Product\.products|Transaction\.updates", text):
+                    has_iap_signal = True
+                if re.search(r"ASAuthorizationAppleID|GIDSignIn|AuthView|LoginView|signIn|signUp", text):
+                    has_auth_signal = True
+                if re.search(r"import\s+GoogleMobileAds|GADBannerView", text):
+                    has_ads_signal = True
+
+    # Fallback target inference when manifests are absent (e.g. --paths on source files)
+    if not target_platforms:
+        if "kotlin-android" in code_stacks or "jetpack-compose" in ui_frameworks:
+            target_platforms.add("android")
+        if "swift-ios" in code_stacks or "swiftui" in ui_frameworks or "uikit" in ui_frameworks:
+            target_platforms.add("ios")
+        if "kmp" in code_stacks or "compose-multiplatform" in code_stacks:
+            target_platforms.update({"android", "ios"})
+        if "swift-android" in code_stacks:
+            target_platforms.update({"android", "ios"})
+
+    # Refine kotlin-android presence if purely KMP
+    if "kmp" in code_stacks and "android" in target_platforms:
+        code_stacks.add("kotlin-android")
+
+    if "kmp" in code_stacks or "compose-multiplatform" in code_stacks:
+        topology = "kmp-multiplatform"
+    elif "swift-android" in code_stacks:
+        topology = "swift-android"
+    elif target_platforms == {"android", "ios"}:
+        topology = "dual-native"
+    elif "android" in target_platforms:
+        topology = "kotlin-android"
+    elif "ios" in target_platforms:
+        topology = "swift-ios"
+    else:
+        topology = "unknown"
+
+    return {
+        "topology": topology,
+        "targetPlatforms": sorted(target_platforms),
+        "codeStacks": sorted(code_stacks),
+        "uiFrameworks": sorted(ui_frameworks),
+        "signals": {
+            "persianOrArabicText": has_persian_arabic,
+            "iap": has_iap_signal,
+            "auth": has_auth_signal,
+            "ads": has_ads_signal,
+            "fastlaneMetadata": has_fastlane_meta,
+            "privacyManifest": has_privacy_manifest,
+        },
+    }
+
+
+# --- Static Rule Engine ---
+
+
+def classify_file_role(rel_posix, topo, hint_platform=None):
+    low = f"/{rel_posix.lower()}"
+    if "/commonmain/" in low:
+        return "kmp_common"
+    if "/iosmain/" in low or "/applemain/" in low or "/iosapp/" in low:
+        return "ios"
+    if "/androidmain/" in low:
+        return "android"
+    if hint_platform in ("android", "ios"):
+        return hint_platform
+    ext = Path(low).suffix
+    if ext in (".kt", ".java", ".gradle", ".kts") or rel_posix.endswith("AndroidManifest.xml"):
+        return "android"
+    if ext in (".swift", ".m", ".mm", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements"):
+        if "swift-android" in topo["codeStacks"] and "/ios/" not in low and not rel_posix.endswith(("Info.plist", "PrivacyInfo.xcprivacy")):
+            return "swift_shared"
+        return "ios"
+    return "shared"
+
+
+def run_static_scans(roots_info, topo, active_modules, cfg):
+    findings = []
+    screen_inventory = []
+    analytics_events = {"android": defaultdict(set), "ios": defaultdict(set), "shared": defaultdict(set)}
+    l10n_keys = {"android": {}, "ios": {}, "android_fa": set(), "ios_fa": set()}
+    deeplinks = {"android": set(), "ios": set()}
+    permissions = {"android": set(), "ios": set()}
+    feature_flags = {"android": set(), "ios": set(), "shared": set()}
+
+    ignore_rules = set(cfg.get("ignoreRules", []))
+    rtl_active = (
+        cfg["rtlSupport"] is True
+        or (cfg["rtlSupport"] == "auto" and topo["signals"]["persianOrArabicText"])
+    )
+    persian_active = (
+        cfg["persianDigits"] is True
+        or (cfg["persianDigits"] == "auto" and topo["signals"]["persianOrArabicText"])
+    )
+    domain = str(cfg.get("domain", "general")).lower()
+    has_iap = cfg["hasIap"] is True or (cfg["hasIap"] == "auto" and topo["signals"]["iap"])
+    has_auth = cfg["hasAuth"] is True or (cfg["hasAuth"] == "auto" and topo["signals"]["auth"])
+
+    custom_wrappers = [re.escape(w) for w in cfg.get("analyticsWrappers", []) if w]
+    analytics_fn_pat = "|".join(["logEvent", "trackEvent", "track", "capture", "sendEvent", "recordEvent"] + custom_wrappers)
+    analytics_call_re = re.compile(rf"\b(?:{analytics_fn_pat})\s*\(\s*[\"']([A-Za-z0-9_.\-]+)[\"']")
+
+    # Aggregate project-level signals for cross-file checks
+    agg = {
+        "has_apple_signin": False,
+        "has_social_login_ios": False,
+        "has_restore_purchase": False,
+        "has_delete_account": False,
+        "has_flag_secure": False,
+        "has_ios_required_reason_api": False,
+        "has_persian_digit_helper": False,
+        "has_review_prompt": False,
+        "android_target_sdk": None,
+        "expect_decls": set(),
+        "actual_decls": set(),
+        "icon_png_files": [],
+    }
+
+    def add_finding(rule, module, severity, file_rel, line, snippet, fix, platform=None, is_test=False):
+        if rule in ignore_rules:
+            return
+        if module not in active_modules:
+            return
+        findings.append({
+            "rule": rule,
+            "module": module,
+            "severity": severity,
+            "file": file_rel,
+            "line": line,
+            "snippet": snippet.strip()[:140],
+            "fix": fix,
+            "platform": platform or "shared",
+            "isTest": is_test,
+        })
+
+    active = set(active_modules)
+    need_parity = "parity" in active
+    need_analytics = "marketing" in active or "product" in active or need_parity
+
+    for entry in roots_info:
+        hint_platform = entry.get("hint")
+        prefix = f"{entry['label']}/" if entry.get("label") else ""
+        for fp, rel in entry["files"]:
+            rel_disp = f"{prefix}{rel}"
+            low = rel.lower()
+            ext = fp.suffix.lower()
+            name = fp.name
+            is_test = is_test_path(rel)
+            role = classify_file_role(rel, topo, hint_platform)
+
+            # Icon raster asset check (PNG icons instead of vector)
+            if ext == ".png" and ("icons" in active):
+                bn = name.lower()
+                if (bn.startswith("ic_") or "icon" in bn) and "launcher" not in bn and "appicon" not in low and "mipmap" not in low and not is_test:
+                    agg["icon_png_files"].append(rel_disp)
+
+            if ext not in SOURCE_EXTS or not fp.is_file():
+                continue
+            text = read_text_safe(fp)
+            if not text:
+                continue
+            lines = text.splitlines()
+
+            # --- Cross-file signal collection ---
+            if re.search(r"ASAuthorizationAppleID|SignInWithAppleButton", text):
+                agg["has_apple_signin"] = True
+            if role in ("ios", "swift_shared") and re.search(r"GIDSignIn|GoogleSignIn|FBSDKLogin|LoginManager", text):
+                agg["has_social_login_ios"] = True
+            if re.search(r"restorePurchases|AppStore\.sync|queryPurchasesAsync", text, re.I):
+                agg["has_restore_purchase"] = True
+            if re.search(r"deleteAccount|delete_account|removeAccount|حذف حساب", text, re.I):
+                agg["has_delete_account"] = True
+            if "FLAG_SECURE" in text:
+                agg["has_flag_secure"] = True
+            if role in ("ios", "swift_shared") and re.search(r"UserDefaults|fileModificationDate|volumeAvailableCapacity|systemUptime", text):
+                agg["has_ios_required_reason_api"] = True
+            if re.search(r"persianToEnglish|toEnglishDigits|normalizeDigits|۰|٠", text) and re.search(r"replace|map|translate|Character", text):
+                agg["has_persian_digit_helper"] = True
+            if re.search(r"SKStoreReviewController|requestReview|ReviewManagerFactory|launchReviewFlow", text):
+                agg["has_review_prompt"] = True
+
+            # --- AndroidManifest.xml checks & parity extraction ---
+            if name == "AndroidManifest.xml":
+                _scan_android_manifest(text, rel_disp, active, add_finding, deeplinks, permissions)
+                continue
+
+            # --- Info.plist / Entitlements checks & parity extraction ---
+            if name == "Info.plist" or ext == ".entitlements":
+                _scan_ios_plist(fp, text, rel_disp, active, add_finding, deeplinks, permissions)
+                continue
+
+            # --- Localization extraction for Parity ---
+            if need_parity or "a11y-rtl" in active:
+                if name == "strings.xml":
+                    _extract_android_strings(text, low, l10n_keys)
+                elif ext == ".strings":
+                    _extract_ios_strings(text, low, l10n_keys)
+                elif ext == ".xcstrings":
+                    _extract_ios_xcstrings(text, l10n_keys)
+
+            # --- Gradle checks ---
+            if ext in (".gradle", ".kts"):
+                m_sdk = re.search(r"targetSdk(?:Version)?\s*[=\s]\s*(\d+)", text)
+                if m_sdk:
+                    agg["android_target_sdk"] = int(m_sdk.group(1))
+                if "security-store" in active and re.search(r"isMinifyEnabled\s*=\s*false|minifyEnabled\s+false", text):
+                    for idx, ln in enumerate(lines, 1):
+                        if re.search(r"isMinifyEnabled\s*=\s*false|minifyEnabled\s+false", ln) and "release" in "\n".join(lines[max(0, idx - 8):idx]).lower():
+                            add_finding("android_release_minify_off", "security-store", "P1", rel_disp, idx, ln, "Enable R8 minification/obfuscation in release builds", "android")
+                continue
+
+            # --- Screen Inventory (Compose / Android Views / SwiftUI / UIKit) ---
+            if not is_test and ("components" in active or "ui-ux" in active or "product" in active):
+                _collect_screen_inventory(text, rel_disp, ext, role, screen_inventory)
+
+            # --- Line-by-line scanners for Kotlin / Java / Swift ---
+            is_theme_file = any(k in low for k in ("theme", "color", "palette", "tokens", "designsystem"))
+            in_preview = False
+            in_composable = False
+            in_swift_body = False
+            swift_android_guard_depth = 0
+            for idx, raw_line in enumerate(lines, 1):
+                ln = strip_line_comment(raw_line, ext)
+                if not ln:
+                    continue
+
+                # Track preview / guard scopes lightly
+                if "@Preview" in ln or "#Preview" in ln or "PreviewProvider" in ln:
+                    in_preview = True
+                elif in_preview and re.match(r"^(?:public |private |internal )?(?:fun |struct |class )", ln.strip()):
+                    if "Preview" not in ln:
+                        in_preview = False
+
+                if ext == ".kt":
+                    if "@Composable" in ln:
+                        in_composable = True
+                    elif re.match(r"^(?:class|object|interface)\s+", ln.strip()):
+                        in_composable = False
+
+                if ext == ".swift":
+                    if re.search(r"#if\s+(?:os\(iOS\)|!os\(Android\)|!SKIP|canImport\()", ln):
+                        swift_android_guard_depth += 1
+                    elif ln.strip().startswith("#endif") and swift_android_guard_depth > 0:
+                        swift_android_guard_depth -= 1
+                    if re.search(r"\bvar\s+body\s*:\s*some\s+View", ln):
+                        in_swift_body = True
+                    elif in_swift_body and re.match(r"^(?:func |struct |class |extension )", ln.strip()):
+                        in_swift_body = False
+
+                # --- Analytics & Feature Flag extraction ---
+                if need_analytics and not is_test:
+                    for m in analytics_call_re.finditer(ln):
+                        ev = m.group(1)
+                        bucket = "shared" if role in ("kmp_common", "swift_shared") else ("android" if role == "android" else "ios")
+                        analytics_events[bucket][ev].add(rel_disp)
+                    if "marketing" in active and re.search(rf"\b(?:{analytics_fn_pat}|Log\.[dviwe]|print|NSLog)\s*\(", ln):
+                        if re.search(r"\b(email|phone|mobile|password|token|secret|national_?id|ssn|credit_?card)\b", ln, re.I):
+                            if not re.search(r"redact|mask|private|hash", ln, re.I):
+                                add_finding("analytics_pii_leak", "marketing", "P0", rel_disp, idx, ln, "Remove or redact PII before logging or sending analytics events", role)
+                    if ext == ".kt" and in_composable and "marketing" in active and analytics_call_re.search(ln):
+                        ctx_prev = "\n".join(lines[max(0, idx - 5):idx])
+                        if not re.search(r"LaunchedEffect|onClick|onValueChange|\{\s*$", ctx_prev):
+                            add_finding("analytics_in_compose_body", "marketing", "P1", rel_disp, idx, ln, "Move screen-view analytics inside LaunchedEffect to prevent duplicate fires on recomposition", role)
+
+                if need_parity and not is_test:
+                    for fm in re.finditer(r'(?:getBoolean|getString|getLong|configValue|featureFlag|isEnabled)\s*\(\s*["\']([A-Za-z0-9_.\-]+)["\']', ln):
+                        bucket = "shared" if role in ("kmp_common", "swift_shared") else ("android" if role == "android" else "ios")
+                        feature_flags[bucket].add(fm.group(1))
+
+                # --- Shared Secrets Scan (security-store) ---
+                if "security-store" in active and not is_test:
+                    if re.search(r'(?:api[_-]?key|secret[_-]?key|client[_-]?secret|bearer\s+[A-Za-z0-9_\-.]{16,}|AIza[0-9A-Za-z_\-]{20,}|sk_live_[0-9A-Za-z]+)', ln, re.I):
+                        if not re.search(r"example|placeholder|dummy|mock|BuildConfig|ProcessInfo|getenv", ln, re.I):
+                            add_finding("hardcoded_secret", "security-store", "P0", rel_disp, idx, ln, "Move secrets out of source code into secure backend proxy or build-time injection", role)
+
+                # --- Kotlin / Android / KMP Scans ---
+                if ext in (".kt", ".java"):
+                    if "engineering" in active and not is_test:
+                        if "GlobalScope." in ln:
+                            add_finding("kt_global_scope", "engineering", "P1", rel_disp, idx, ln, "Use viewModelScope or structured CoroutineScope tied to lifecycle", role)
+                        if "runBlocking" in ln:
+                            add_finding("kt_run_blocking", "engineering", "P1", rel_disp, idx, ln, "Avoid runBlocking in production app code; use suspend functions", role)
+                        if "fallbackToDestructiveMigration" in ln:
+                            add_finding("kt_destructive_migration", "engineering", "P0", rel_disp, idx, ln, "Provide explicit Room Migration instead of wiping user database", role)
+                        if re.search(r"catch\s*\(\s*\w+\s*:\s*(?:Exception|Throwable)\s*\)", ln):
+                            blk = "\n".join(lines[idx:min(len(lines), idx + 6)])
+                            if "CancellationException" not in blk and "suspend " in "\n".join(lines[max(0, idx - 20):idx]):
+                                add_finding("kt_cancellation_swallow", "engineering", "P1", rel_disp, idx, ln, "Rethrow CancellationException inside suspend catch blocks", role)
+                        if "collectAsState(" in ln and "collectAsStateWithLifecycle" not in ln and role == "android":
+                            add_finding("kt_flow_no_lifecycle", "engineering", "P2", rel_disp, idx, ln, "Prefer collectAsStateWithLifecycle() on Android to stop upstream work in background", "android")
+                        if re.search(r"\b\w+\s*!!", ln):
+                            add_finding("kt_force_unwrap", "engineering", "P2", rel_disp, idx, ln, "Replace unsafe !! operator with safe call, Elvis fallback, or requireNotNull", role)
+                        # KMP commonMain purity
+                        if role == "kmp_common":
+                            if re.match(r"^\s*import\s+(?:android\.|java\.|platform\.UIKit|platform\.Foundation)", ln):
+                                add_finding("kmp_common_platform_import", "engineering", "P0", rel_disp, idx, ln, "Move platform-specific import out of commonMain behind expect/actual or interface", "kmp_common")
+                            m_exp = re.search(r"\bexpect\s+(?:class|fun|object|val|interface)\s+(\w+)", ln)
+                            if m_exp:
+                                agg["expect_decls"].add(m_exp.group(1))
+                        elif role in ("android", "ios"):
+                            m_act = re.search(r"\bactual\s+(?:class|fun|object|val|interface)\s+(\w+)", ln)
+                            if m_act:
+                                agg["actual_decls"].add((role, m_act.group(1)))
+
+                    if "security-store" in active and not is_test:
+                        if re.search(r"getSharedPreferences|PreferenceManager\.getDefaultSharedPreferences", ln):
+                            ctx = "\n".join(lines[max(0, idx - 2):min(len(lines), idx + 5)])
+                            if re.search(r"token|secret|password|auth|session|jwt|pin", ctx, re.I) and "EncryptedSharedPreferences" not in ctx:
+                                add_finding("shared_prefs_secret", "security-store", "P0", rel_disp, idx, ln, "Store tokens/secrets in Android Keystore / EncryptedSharedPreferences, never plain SharedPreferences", "android")
+                        if "addJavascriptInterface" in ln or "setAllowFileAccess(true)" in ln or "allowFileAccess = true" in ln:
+                            add_finding("android_webview_unsafe", "security-store", "P1", rel_disp, idx, ln, "Restrict WebView file access and audit @JavascriptInterface origin allowlist", "android")
+
+                    if "performance" in active and not is_test:
+                        if re.search(r"\bitems\s*\([^)]*\)\s*\{", ln) and "key" not in ln:
+                            ctx_prev = "\n".join(lines[max(0, idx - 8):idx])
+                            if "LazyColumn" in ctx_prev or "LazyRow" in ctx_prev or "LazyVerticalGrid" in ctx_prev:
+                                add_finding("compose_lazy_no_key", "performance", "P2", rel_disp, idx, ln, "Supply stable key = { it.id } in Lazy lists to prevent state/animation bugs & recomposition", role)
+
+                    if "ui-ux" in active and not is_test and not in_preview:
+                        if not is_theme_file and re.search(r"\bColor\s*\(\s*0x[0-9A-Fa-f]{6,8}\s*\)", ln):
+                            add_finding("raw_hex_color", "ui-ux", "P2", rel_disp, idx, ln, "Use semantic MaterialTheme / design-system color tokens instead of raw Color(0x...) for Dark Mode safety", role)
+                        if role == "kmp_common" and "FloatingActionButton(" in ln and "ios" in topo["targetPlatforms"]:
+                            add_finding("cmp_android_idiom_on_ios", "ui-ux", "P2", rel_disp, idx, ln, "Verify FAB in Compose Multiplatform adapts cleanly to iOS HIG or uses adaptive toolbar action", "kmp_common")
+                        if re.search(r"\b(?:Outlined)?TextField\s*\(", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 10)])
+                            if re.search(r"email|phone|mobile|otp|code|password", blk, re.I) and "KeyboardOptions" not in blk and "keyboardOptions" not in blk:
+                                add_finding("form_missing_keyboard_type", "ui-ux", "P2", rel_disp, idx, ln, "Set explicit KeyboardOptions (keyboardType + imeAction) on phone/email/OTP/password fields", role)
+
+                    if "components" in active and not is_test and not in_preview:
+                        if re.search(r"\.clickable\b|IconButton\s*\(", ln):
+                            blk = "\n".join(lines[max(0, idx - 3):min(len(lines), idx + 5)])
+                            m_sz = re.search(r"\.(?:size|height|width)\s*\(\s*(\d+)\.dp\s*\)", blk)
+                            if m_sz and int(m_sz.group(1)) < 44:
+                                add_finding("touch_target_too_small", "components", "P1", rel_disp, idx, ln, f"Increase clickable touch target from {m_sz.group(1)}dp to at least 48.dp (Android) / 44pt (iOS)", role)
+
+                    if "icons" in active and not is_test and not in_preview:
+                        if re.search(r"Icons\.(?:Default|Filled|Outlined|Rounded|Sharp)\.(?:ArrowBack|ArrowForward|KeyboardArrowLeft|KeyboardArrowRight|Send|ExitToApp|Reply|List|ChevronLeft|ChevronRight)\b", ln):
+                            add_finding("directional_icon_no_rtl_mirror", "icons", "P1" if rtl_active else "P2", rel_disp, idx, ln, "Use Icons.AutoMirrored.* so directional icons mirror automatically in RTL layouts", role)
+                        if re.search(r"\bIcon\s*\(", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 5)])
+                            ctx_prev = "\n".join(lines[max(0, idx - 3):idx])
+                            if "contentDescription = null" in blk and ("IconButton" in ctx_prev or ".clickable" in blk):
+                                add_finding("icon_missing_a11y_label", "icons", "P1", rel_disp, idx, ln, "Interactive icons must provide a localized contentDescription for TalkBack/VoiceOver", role)
+
+                    if "a11y-rtl" in active and not is_test and not in_preview:
+                        if re.search(r"TextAlign\.Left|TextAlign\.Right|AbsoluteAlignment\.|padding\(\s*left\s*=|padding\(\s*right\s*=", ln):
+                            add_finding("physical_direction_layout", "a11y-rtl", "P1" if rtl_active else "P2", rel_disp, idx, ln, "Use logical Start/End alignment & padding instead of physical Left/Right for RTL support", role)
+                        if re.search(r'\bText\s*\(\s*(?:text\s*=\s*)?"[^"$]{3,}"', ln):
+                            add_finding("hardcoded_ui_string", "a11y-rtl", "P2", rel_disp, idx, ln, "Extract user-facing Text strings to localized string resources", role)
+                        if re.search(r"\.height\s*\(\s*(?:[1-3]\d|4[0-4])\.dp\s*\)", ln):
+                            blk = "\n".join(lines[max(0, idx - 2):min(len(lines), idx + 4)])
+                            if "Text(" in blk:
+                                add_finding("fixed_height_text_clip", "a11y-rtl", "P2", rel_disp, idx, ln, "Use heightIn(min = ...) instead of fixed .height() so 200% font scaling does not clip text", role)
+
+                    if "chaos" in active and not is_test:
+                        if re.search(r"\bOkHttpClient\.Builder\(\)|\bHttpClient\s*\(", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 10)])
+                            if not re.search(r"Timeout|timeout|connectTimeout|readTimeout", blk):
+                                add_finding("missing_timeout_config", "chaos", "P2", rel_disp, idx, ln, "Configure explicit connect/read/request timeouts so flaky networks cannot hang indefinitely", role)
+
+                # --- Swift / iOS / Swift-Android Scans ---
+                if ext == ".swift":
+                    if "engineering" in active and not is_test:
+                        if re.search(r"\btry!|\bas!|\bfatalError\s*\(", ln):
+                            add_finding("swift_force_trap", "engineering", "P1", rel_disp, idx, ln, "Avoid try!/as!/fatalError in production paths; handle errors gracefully", role)
+                        if re.search(r"DispatchSemaphore.*\.wait\(|Thread\.sleep\(", ln):
+                            add_finding("swift_blocking_async", "engineering", "P0", rel_disp, idx, ln, "Never block threads or Swift cooperative concurrency pool; use async/await", role)
+                        if re.search(r"@ObservedObject\s+(?:private\s+)?var\s+\w+\s*=\s*\w+\(", ln):
+                            add_finding("swift_observed_object_init", "engineering", "P1", rel_disp, idx, ln, "Use @StateObject (or @State with @Observable) when instantiating a view-owned model", role)
+                        if role == "swift_shared" and swift_android_guard_depth == 0:
+                            m_ios_imp = re.match(r"^\s*import\s+(UIKit|StoreKit|WidgetKit|CoreHaptics|MapKit|HealthKit|ActivityKit)\b", ln)
+                            if m_ios_imp:
+                                add_finding("swift_android_unguarded_ios_api", "engineering", "P1", rel_disp, idx, ln, f"Guard iOS-only `import {m_ios_imp.group(1)}` with `#if os(iOS)` or `#if !SKIP` for Android target compatibility", "swift_shared")
+
+                    if "security-store" in active and not is_test:
+                        if "UserDefaults" in ln and re.search(r"token|secret|password|auth|session|jwt|pin", ln, re.I):
+                            add_finding("ios_userdefaults_secret", "security-store", "P0", rel_disp, idx, ln, "Store sensitive tokens/credentials in Keychain, never UserDefaults", role)
+
+                    if "performance" in active and not is_test:
+                        if re.search(r"ForEach\s*\([^)]*(?:\.indices|id:\s*\\\.self|UUID\(\))", ln):
+                            add_finding("swiftui_unstable_foreach_id", "performance", "P2", rel_disp, idx, ln, "Use stable Identifiable model IDs in ForEach instead of .indices or inline UUID()", role)
+                        if in_swift_body and re.search(r"\b(?:DateFormatter|NumberFormatter|ISO8601DateFormatter)\s*\(\)", ln):
+                            add_finding("swiftui_formatter_in_body", "performance", "P2", rel_disp, idx, ln, "Cache Formatter instances outside SwiftUI `var body` (or use FormatStyle) to avoid frame drops", role)
+
+                    if "ui-ux" in active and not is_test and not in_preview:
+                        if not is_theme_file and re.search(r"\b(?:Color|UIColor)\s*\(\s*(?:red:|#?0x)", ln):
+                            add_finding("raw_hex_color", "ui-ux", "P2", rel_disp, idx, ln, "Use Asset Catalog semantic colors / design tokens instead of inline RGB/hex for Dark Mode & High Contrast", role)
+                        if re.search(r"\b(?:TextField|SecureField)\s*\(", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 8)])
+                            if re.search(r"email|phone|otp|code|password", blk, re.I) and "keyboardType" not in blk and "textContentType" not in blk:
+                                add_finding("form_missing_keyboard_type", "ui-ux", "P2", rel_disp, idx, ln, "Set `.keyboardType(...)` and `.textContentType(.oneTimeCode/.emailAddress/...)` on input fields", role)
+
+                    if "components" in active and not is_test and not in_preview:
+                        if re.search(r"\bButton\s*[({]|\.onTapGesture\b", ln):
+                            blk = "\n".join(lines[max(0, idx - 2):min(len(lines), idx + 6)])
+                            m_fr = re.search(r"\.frame\s*\([^)]*(?:width|height)\s*:\s*(\d+)", blk)
+                            min_pt = 48 if role == "swift_shared" else 44
+                            if m_fr and int(m_fr.group(1)) < 44:
+                                add_finding("touch_target_too_small", "components", "P1", rel_disp, idx, ln, f"Ensure interactive frame/hit-area is at least {min_pt}pt (add .contentShape(Rectangle()))", role)
+
+                    if "icons" in active and not is_test and not in_preview:
+                        if re.search(r'Image\s*\(\s*systemName\s*:\s*"[^"]*(?:arrow\.left|arrow\.right|chevron\.left|chevron\.right|paperplane|arrowshape\.turn\.up\.left)[^"]*"', ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 4)])
+                            if "flipsForRightToLeftLayoutDirection" not in blk and "backward" not in ln and "forward" not in ln:
+                                add_finding("directional_icon_no_rtl_mirror", "icons", "P1" if rtl_active else "P2", rel_disp, idx, ln, "Use `.backward`/`.forward` SF Symbols or `.flipsForRightToLeftLayoutDirection(true)` for RTL", role)
+                        if re.search(r"\bButton\s*[({]", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 6)])
+                            if "Image(" in blk and "Text(" not in blk and "Label(" not in blk and "accessibilityLabel" not in blk:
+                                add_finding("icon_missing_a11y_label", "icons", "P1", rel_disp, idx, ln, "Add `.accessibilityLabel(...)` or use `Label(...)` for icon-only buttons", role)
+
+                    if "a11y-rtl" in active and not is_test and not in_preview:
+                        if re.search(r"NSTextAlignment\.left|NSTextAlignment\.right|edges:\s*\[\.left|edges:\s*\[\.right", ln):
+                            add_finding("physical_direction_layout", "a11y-rtl", "P1" if rtl_active else "P2", rel_disp, idx, ln, "Use logical `.leading`/`.trailing`/`.natural` instead of `.left`/`.right`", role)
+                        if re.search(r'\bText\s*\(\s*verbatim\s*:\s*"[^"]{3,}"', ln):
+                            add_finding("hardcoded_ui_string", "a11y-rtl", "P2", rel_disp, idx, ln, "Replace `Text(verbatim:)` with localized String Catalog keys", role)
+                        if re.search(r"\.frame\s*\([^)]*height\s*:\s*(?:[1-3]\d|4[0-4])\b", ln):
+                            blk = "\n".join(lines[max(0, idx - 2):min(len(lines), idx + 4)])
+                            if "Text(" in blk and "minHeight" not in ln:
+                                add_finding("fixed_height_text_clip", "a11y-rtl", "P2", rel_disp, idx, ln, "Use `minHeight` instead of fixed `height` on Text containers to support Dynamic Type (200%)", role)
+
+    # --- Project-Level Aggregate Checks ---
+    if "engineering" in active and "kmp" in topo["codeStacks"] and agg["expect_decls"]:
+        android_acts = {n for p, n in agg["actual_decls"] if p == "android"}
+        ios_acts = {n for p, n in agg["actual_decls"] if p == "ios"}
+        for decl in sorted(agg["expect_decls"]):
+            missing = []
+            if "android" in topo["targetPlatforms"] and decl not in android_acts:
+                missing.append("androidMain")
+            if "ios" in topo["targetPlatforms"] and decl not in ios_acts:
+                missing.append("iosMain")
+            if missing:
+                add_finding("kmp_expect_without_actual", "engineering", "P1", "commonMain", 0, f"expect {decl} missing actual in {', '.join(missing)}", "Implement matching actual declarations for all declared KMP targets", "kmp_common")
+
+    if "security-store" in active:
+        if "ios" in topo["targetPlatforms"] and agg["has_ios_required_reason_api"] and not topo["signals"]["privacyManifest"]:
+            add_finding("ios_missing_privacy_manifest", "security-store", "P1", "iOS project", 0, "Required-reason APIs detected without PrivacyInfo.xcprivacy", "Add PrivacyInfo.xcprivacy declaring NSPrivacyAccessedAPITypes before App Store submission", "ios")
+        if "ios" in topo["targetPlatforms"] and agg["has_social_login_ios"] and not agg["has_apple_signin"]:
+            add_finding("store_social_without_apple_signin", "security-store", "P1", "iOS auth", 0, "Third-party social sign-in detected without Sign in with Apple (Guideline 4.8)", "Implement Sign in with Apple alongside third-party social login options", "ios")
+        if has_iap and not agg["has_restore_purchase"]:
+            add_finding("store_iap_without_restore", "security-store", "P1", "Billing/Paywall", 0, "IAP/Subscription code detected without Restore Purchases signal", "Add an accessible Restore Purchases action (AppStore.sync / queryPurchasesAsync)", "shared")
+        if has_auth and not agg["has_delete_account"]:
+            add_finding("store_auth_without_delete_account", "security-store", "P1", "Account settings", 0, "Account creation/auth detected without in-app Account Deletion flow", "Provide an in-app Account Deletion flow required by App Store 5.1.1 & Google Play", "shared")
+        if domain == "fintech" and "android" in topo["targetPlatforms"] and not agg["has_flag_secure"]:
+            add_finding("android_missing_flag_secure", "security-store", "P1", "Android sensitive screens", 0, "Fintech profile enabled without FLAG_SECURE protection", "Apply WindowManager.LayoutParams.FLAG_SECURE on sensitive financial/PIN screens", "android")
+        if agg["android_target_sdk"] is not None and agg["android_target_sdk"] < 34:
+            add_finding("android_outdated_target_sdk", "security-store", "P1", "build.gradle", 0, f"targetSdk = {agg['android_target_sdk']} (< 34/35 required by Google Play)", "Upgrade targetSdk and verify Edge-to-Edge & 16KB page size readiness", "android")
+
+    if "icons" in active and agg["icon_png_files"]:
+        sample = ", ".join(agg["icon_png_files"][:4])
+        extra = f" (+{len(agg['icon_png_files']) - 4})" if len(agg["icon_png_files"]) > 4 else ""
+        add_finding("icon_png_raster_assets", "icons", "P2", agg["icon_png_files"][0], 0, f"Raster PNG icon assets detected: {sample}{extra}", "Prefer VectorDrawable / SF Symbols / SVG template assets for crisp scaling & Dark Mode tinting", "shared")
+
+    if "a11y-rtl" in active and persian_active and not agg["has_persian_digit_helper"]:
+        add_finding("persian_digits_normalization_missing", "a11y-rtl", "P2", "Project-wide", 0, "Persian/Arabic UI detected without an obvious Persian-to-Latin digit normalizer", "Normalize Persian/Arabic digits (۰-۹ / ٠-٩) to ASCII 0-9 on phone/OTP/numeric inputs before API calls", "shared")
+
+    if "marketing" in active and not agg["has_review_prompt"]:
+        add_finding("review_prompt_not_found", "marketing", "P3", "Project-wide", 0, "No native In-App Review API (SKStoreReviewController / ReviewManager) detected", "Trigger native in-app review prompt only after positive Peak-End moments", "shared")
+
+    # Screen state coverage check
+    if "components" in active:
+        for sc in screen_inventory:
+            if sc["hasLoading"] and (not sc["hasEmpty"] or not sc["hasError"]):
+                missing = [k for k, ok in (("Empty", sc["hasEmpty"]), ("Error", sc["hasError"])) if not ok]
+                add_finding("screen_incomplete_states", "components", "P2", sc["file"], sc["line"], f"{sc['name']} handles Loading but appears missing {'/'.join(missing)} state", "Ensure every async screen handles Loading (Skeleton), Empty (with CTA), and Retryable Error states", sc["platform"])
+
+    # --- Cross-Platform Parity Analysis ---
+    parity_report = None
+    if need_parity or (set(topo["targetPlatforms"]) == {"android", "ios"} and "parity" in active):
+        parity_report = compute_parity(topo, analytics_events, l10n_keys, deeplinks, permissions, feature_flags)
+        for issue in parity_report.get("issues", []):
+            add_finding(issue["rule"], "parity", issue["severity"], issue["scope"], 0, issue["summary"], issue["fix"], "parity")
+
+    findings.sort(key=lambda x: (SEV_RANK.get(x["severity"], 9), x["module"], x["file"], x["line"]))
+
+    return {
+        "findings": findings,
+        "screenInventory": screen_inventory,
+        "parity": parity_report,
+        "analyticsSummary": {k: sorted(v.keys()) for k, v in analytics_events.items()},
+        "rtlActive": rtl_active,
+        "persianActive": persian_active,
+    }
+
+
+def _scan_android_manifest(text, rel_disp, active, add_finding, deeplinks, permissions):
+    lines = text.splitlines()
+    if "security-store" in active:
+        for idx, ln in enumerate(lines, 1):
+            if 'usesCleartextTraffic="true"' in ln:
+                add_finding("android_cleartext_traffic", "security-store", "P0", rel_disp, idx, ln, 'Set android:usesCleartextTraffic="false" and enforce HTTPS', "android")
+            if 'android:debuggable="true"' in ln:
+                add_finding("android_debuggable_true", "security-store", "P0", rel_disp, idx, ln, "Never hardcode android:debuggable=true in AndroidManifest.xml", "android")
+            if 'android:allowBackup="true"' in ln:
+                add_finding("android_allow_backup", "security-store", "P2", rel_disp, idx, ln, "Disable allowBackup or configure strict dataExtractionRules excluding tokens/DB", "android")
+            if 'android:exported="true"' in ln:
+                blk = "\n".join(lines[max(0, idx - 2):min(len(lines), idx + 8)])
+                if "MAIN" not in blk and "LAUNCHER" not in blk and "android:permission=" not in blk:
+                    add_finding("android_exported_no_perm", "security-store", "P1", rel_disp, idx, ln, "Protect exported components with android:permission or set exported=false if internal", "android")
+    # Parse XML safely for parity (permissions + deep links)
+    try:
+        root = ET.fromstring(text)
+        ns = "{http://schemas.android.com/apk/res/android}"
+        for elem in root.iter():
+            tag = elem.tag.split("}")[-1]
+            if tag == "uses-permission":
+                pname = elem.attrib.get(f"{ns}name", "")
+                canon = _canonical_permission(pname)
+                if canon:
+                    permissions["android"].add(canon)
+            elif tag == "data":
+                scheme = elem.attrib.get(f"{ns}scheme", "")
+                host = elem.attrib.get(f"{ns}host", "")
+                path = elem.attrib.get(f"{ns}pathPrefix") or elem.attrib.get(f"{ns}path") or ""
+                if scheme or host:
+                    deeplinks["android"].add(f"{scheme}://{host}{path}".rstrip(":/"))
+    except ET.ParseError:
+        pass
+
+
+def _scan_ios_plist(fp, text, rel_disp, active, add_finding, deeplinks, permissions):
+    lines = text.splitlines()
+    if "security-store" in active and fp.name == "Info.plist":
+        for idx, ln in enumerate(lines, 1):
+            if "NSAllowsArbitraryLoads" in ln:
+                blk = "\n".join(lines[idx - 1:min(len(lines), idx + 3)])
+                if "<true/>" in blk:
+                    add_finding("ios_ats_arbitrary_loads", "security-store", "P0", rel_disp, idx, ln, "Remove NSAllowsArbitraryLoads=true; enforce ATS/TLS", "ios")
+    try:
+        data = plistlib.loads(text.encode("utf-8"))
+        if not isinstance(data, dict):
+            return
+        for k, v in data.items():
+            if k.startswith("NS") and k.endswith("UsageDescription"):
+                canon = _canonical_permission(k)
+                if canon:
+                    permissions["ios"].add(canon)
+                if "security-store" in active and (not str(v).strip() or len(str(v).strip()) < 10):
+                    add_finding("ios_weak_usage_desc", "security-store", "P1", rel_disp, 0, f"{k} is empty or too vague", "Write a clear user-facing purpose string explaining why the permission is needed", "ios")
+        for url_type in data.get("CFBundleURLTypes", []) or []:
+            if isinstance(url_type, dict):
+                for s in url_type.get("CFBundleURLSchemes", []) or []:
+                    deeplinks["ios"].add(f"{s}://")
+        for dom in data.get("com.apple.developer.associated-domains", []) or []:
+            if isinstance(dom, str) and dom.startswith("applinks:"):
+                deeplinks["ios"].add(f"https://{dom.split(':', 1)[1]}")
+    except Exception:
+        pass
+
+
+def _canonical_permission(raw):
+    u = raw.upper()
+    mapping = [
+        ("CAMERA", "camera"),
+        ("LOCATION", "location"),
+        ("MICROPHONE", "microphone"),
+        ("RECORD_AUDIO", "microphone"),
+        ("CONTACTS", "contacts"),
+        ("PHOTO", "photos"),
+        ("READ_MEDIA_IMAGES", "photos"),
+        ("READ_EXTERNAL_STORAGE", "photos"),
+        ("NOTIFICATION", "notifications"),
+        ("FACEID", "biometrics"),
+        ("BIOMETRIC", "biometrics"),
+        ("BLUETOOTH", "bluetooth"),
+        ("TRACKING", "tracking_att"),
+        ("CALENDAR", "calendar"),
+    ]
+    for needle, canon in mapping:
+        if needle in u:
+            return canon
+    return None
+
+
+def _extract_android_strings(text, low_rel, l10n_keys):
+    is_fa = "values-fa" in low_rel or "values-ar" in low_rel
+    try:
+        root = ET.fromstring(text)
+        for elem in root.findall("string"):
+            k = elem.attrib.get("name")
+            val = elem.text or ""
+            if not k:
+                continue
+            placeholders = sorted(re.findall(r"%(?:\d+\$)?[sdfo]", val))
+            if is_fa:
+                l10n_keys["android_fa"].add(k)
+            elif k not in l10n_keys["android"]:
+                l10n_keys["android"][k] = placeholders
+    except ET.ParseError:
+        pass
+
+
+def _extract_ios_strings(text, low_rel, l10n_keys):
+    is_fa = "fa.lproj" in low_rel or "ar.lproj" in low_rel
+    for m in re.finditer(r'^\s*"([^"]+)"\s*=\s*"([^"]*)"\s*;', text, re.M):
+        k, val = m.group(1), m.group(2)
+        placeholders = sorted(re.findall(r"%(?:\d+\$)?[@sdfo]", val))
+        if is_fa:
+            l10n_keys["ios_fa"].add(k)
+        elif k not in l10n_keys["ios"]:
+            l10n_keys["ios"][k] = placeholders
+
+
+def _extract_ios_xcstrings(text, l10n_keys):
+    try:
+        data = json.loads(text)
+        strings = data.get("strings", {})
+        if not isinstance(strings, dict):
+            return
+        for k, meta in strings.items():
+            locs = meta.get("localizations", {}) if isinstance(meta, dict) else {}
+            base_val = ""
+            if "en" in locs and isinstance(locs["en"], dict):
+                base_val = locs["en"].get("stringUnit", {}).get("value", "")
+            l10n_keys["ios"][k] = sorted(re.findall(r"%(?:\d+\$)?[@sdfo]", base_val))
+            if "fa" in locs or "ar" in locs:
+                l10n_keys["ios_fa"].add(k)
+    except Exception:
+        pass
+
+
+def _collect_screen_inventory(text, rel_disp, ext, role, inventory):
+    patterns = []
+    if ext == ".kt":
+        patterns = [re.compile(r"\bfun\s+([A-Z]\w*(?:Screen|Page|Sheet|Dialog))\s*\("), re.compile(r"\bclass\s+([A-Z]\w*(?:Activity|Fragment))\b")]
+    elif ext == ".swift":
+        patterns = [re.compile(r"\bstruct\s+([A-Z]\w*(?:Screen|View|Sheet))\s*:\s*View\b"), re.compile(r"\bclass\s+([A-Z]\w*ViewController)\b")]
+    lines = text.splitlines()
+    has_loading = bool(re.search(r"isLoading|Loading|Shimmer|Skeleton|ProgressView|CircularProgressIndicator", text))
+    has_empty = bool(re.search(r"isEmpty|EmptyState|ContentUnavailableView|empty_state|NoResults", text))
+    has_error = bool(re.search(r"ErrorState|errorMessage|Retry|onRetry|retry|isError|\.failure\(", text))
+    has_preview = "@Preview" in text or "#Preview" in text or "PreviewProvider" in text
+    seen = set()
+    for idx, ln in enumerate(lines, 1):
+        for pat in patterns:
+            m = pat.search(ln)
+            if m:
+                nm = m.group(1)
+                if nm in seen or "Preview" in nm:
+                    continue
+                seen.add(nm)
+                inventory.append({
+                    "name": nm,
+                    "file": rel_disp,
+                    "line": idx,
+                    "platform": role,
+                    "hasLoading": has_loading,
+                    "hasEmpty": has_empty,
+                    "hasError": has_error,
+                    "hasPreview": has_preview,
+                })
+
+
+def _norm_key(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def compute_parity(topo, analytics_events, l10n_keys, deeplinks, permissions, feature_flags):
+    issues = []
+    shared_note = None
+    if "kmp" in topo["codeStacks"]:
+        shared_note = "KMP shared commonMain code recognized (shared analytics/flags excluded from false mismatch)."
+    elif "swift-android" in topo["codeStacks"]:
+        shared_note = "Swift-Android shared code recognized (platform manifests/permissions/links still compared)."
+
+    # 1. Analytics Parity
+    a_ev = set(analytics_events["android"].keys())
+    i_ev = set(analytics_events["ios"].keys())
+    s_ev = set(analytics_events["shared"].keys())
+    a_only = sorted(a_ev - i_ev)
+    i_only = sorted(i_ev - a_ev)
+    # Detect casing/naming drift (e.g., purchase_success vs purchaseSuccess)
+    a_norm = {_norm_key(k): k for k in a_only}
+    i_norm = {_norm_key(k): k for k in i_only}
+    casing_drift = []
+    for nk in sorted(set(a_norm) & set(i_norm)):
+        casing_drift.append([a_norm[nk], i_norm[nk]])
+        a_only.remove(a_norm[nk])
+        i_only.remove(i_norm[nk])
+
+    if casing_drift:
+        issues.append({
+            "rule": "parity_analytics_naming_drift",
+            "severity": "P1",
+            "scope": "Analytics Events",
+            "summary": f"Event naming drift between Android & iOS: {', '.join(f'{a} vs {i}' for a, i in casing_drift[:5])}",
+            "fix": "Unify analytics event naming convention across Android & iOS (or define once in KMP/shared schema)",
+        })
+    if a_only or i_only:
+        issues.append({
+            "rule": "parity_analytics_missing",
+            "severity": "P2",
+            "scope": "Analytics Events",
+            "summary": f"Platform-only events: Android-only={len(a_only)} ({', '.join(a_only[:4])}), iOS-only={len(i_only)} ({', '.join(i_only[:4])})",
+            "fix": "Verify funnel/activation events fire identically on both Android and iOS",
+        })
+
+    # 2. Localization Parity
+    a_loc = set(l10n_keys["android"].keys())
+    i_loc = set(l10n_keys["ios"].keys())
+    loc_a_only = sorted(a_loc - i_loc) if (a_loc and i_loc) else []
+    loc_i_only = sorted(i_loc - a_loc) if (a_loc and i_loc) else []
+    if loc_a_only or loc_i_only:
+        issues.append({
+            "rule": "parity_l10n_keys_mismatch",
+            "severity": "P2",
+            "scope": "Localization",
+            "summary": f"String keys diverge: Android-only={len(loc_a_only)}, iOS-only={len(loc_i_only)}",
+            "fix": "Synchronize localization catalogs or centralize copy keys across platforms",
+        })
+
+    # 3. Deep Link Parity
+    dl_a = sorted(deeplinks["android"] - deeplinks["ios"]) if (deeplinks["android"] or deeplinks["ios"]) else []
+    dl_i = sorted(deeplinks["ios"] - deeplinks["android"]) if (deeplinks["android"] or deeplinks["ios"]) else []
+    if (deeplinks["android"] or deeplinks["ios"]) and (dl_a or dl_i):
+        issues.append({
+            "rule": "parity_deeplink_mismatch",
+            "severity": "P1",
+            "scope": "Deep Links / Universal & App Links",
+            "summary": f"Deep-link mismatch: Android-only={dl_a[:3]}, iOS-only={dl_i[:3]}",
+            "fix": "Ensure marketing & notification deep-link schemes/hosts match in AndroidManifest.xml and Info.plist/entitlements",
+        })
+
+    # 4. Permissions Parity
+    p_a = sorted(permissions["android"] - permissions["ios"]) if (permissions["android"] and permissions["ios"]) else []
+    p_i = sorted(permissions["ios"] - permissions["android"]) if (permissions["android"] and permissions["ios"]) else []
+    if p_a or p_i:
+        issues.append({
+            "rule": "parity_permissions_diff",
+            "severity": "P2",
+            "scope": "Permissions",
+            "summary": f"Permission divergence: Android-only={p_a}, iOS-only={p_i}",
+            "fix": "Confirm permission differences are intentional and privacy disclosures match both stores",
+        })
+
+    # 5. Feature Flag Parity
+    ff_a = sorted(feature_flags["android"] - feature_flags["ios"]) if (feature_flags["android"] and feature_flags["ios"]) else []
+    ff_i = sorted(feature_flags["ios"] - feature_flags["android"]) if (feature_flags["android"] and feature_flags["ios"]) else []
+    if ff_a or ff_i:
+        issues.append({
+            "rule": "parity_feature_flags_diff",
+            "severity": "P2",
+            "scope": "Feature Flags / Remote Config",
+            "summary": f"Feature flag keys differ: Android-only={ff_a[:4]}, iOS-only={ff_i[:4]}",
+            "fix": "Align Remote Config / Feature Flag keys and default fallback values across both apps",
+        })
+
+    return {
+        "sharedNote": shared_note,
+        "analytics": {
+            "sharedCount": len(s_ev),
+            "matchedCount": len(a_ev & i_ev),
+            "casingDrift": casing_drift,
+            "androidOnly": a_only,
+            "iosOnly": i_only,
+        },
+        "localization": {
+            "androidKeys": len(a_loc),
+            "iosKeys": len(i_loc),
+            "androidOnly": loc_a_only[:20],
+            "iosOnly": loc_i_only[:20],
+        },
+        "deeplinks": {
+            "android": sorted(deeplinks["android"]),
+            "ios": sorted(deeplinks["ios"]),
+        },
+        "permissions": {
+            "android": sorted(permissions["android"]),
+            "ios": sorted(permissions["ios"]),
+        },
+        "featureFlags": {
+            "sharedCount": len(feature_flags["shared"]),
+            "androidOnly": ff_a,
+            "iosOnly": ff_i,
+        },
+        "issues": issues,
+    }
+
+
+# --- L2 Screenshot Indexing & L3 Optional External Reports ---
+
+
+def index_screenshots(screenshot_dirs):
+    items = []
+    if not screenshot_dirs:
+        return {"count": 0, "items": [], "pairedScreens": []}
+    for sdir in screenshot_dirs:
+        root = Path(sdir).resolve()
+        if not root.exists():
+            continue
+        for dp, dns, fns in os.walk(root):
+            dns[:] = sorted(d for d in dns if d not in IGNORED_DIRS and not (Path(dp) / d).is_symlink())
+            for fn in sorted(fns):
+                fp = Path(dp) / fn
+                if fp.is_symlink() or not _is_within_root(fp, root) or fp.suffix.lower() not in IMAGE_EXTS:
+                    continue
+                rel = fp.relative_to(root).as_posix()
+                low = rel.lower()
+                platform = "android" if "android" in low else ("ios" if ("ios" in low or "iphone" in low or "ipad" in low) else "unknown")
+                theme = "dark" if "dark" in low else ("light" if "light" in low else "unspecified")
+                direction = "rtl" if ("rtl" in low or "_fa" in low or "-fa" in low or "/fa/" in low) else ("ltr" if "ltr" in low else "unspecified")
+                stem = re.sub(r"(?:[_\-\.](?:android|ios|iphone|dark|light|rtl|ltr|fa|en))+$", "", fp.stem.lower())
+                items.append({
+                    "path": str(fp),
+                    "rel": rel,
+                    "screen": stem or fp.stem.lower(),
+                    "platform": platform,
+                    "theme": theme,
+                    "direction": direction,
+                })
+    by_screen = defaultdict(set)
+    for it in items:
+        if it["platform"] in ("android", "ios"):
+            by_screen[it["screen"]].add(it["platform"])
+    paired = sorted(sc for sc, plats in by_screen.items() if plats == {"android", "ios"})
+    return {"count": len(items), "items": items, "pairedScreens": paired}
+
+
+def parse_external_reports(sarif_paths, lint_xml_paths, junit_paths):
+    if not (sarif_paths or lint_xml_paths or junit_paths):
+        return None
+    findings = []
+    tools = Counter()
+    warnings = []
+    test_summary = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+
+    for sp in sarif_paths or []:
+        p = Path(sp)
+        if not p.is_file():
+            warnings.append(f"SARIF file not found: {sp}")
+            continue
+        if p.stat().st_size > MAX_REPORT_BYTES:
+            warnings.append(f"SARIF file exceeds 20MB safety cap: {sp}")
+            continue
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            for run in doc.get("runs", []) or []:
+                tname = run.get("tool", {}).get("driver", {}).get("name", p.stem)
+                for res in run.get("results", []) or []:
+                    lvl = str(res.get("level", "warning")).lower()
+                    sev = "P1" if lvl == "error" else ("P2" if lvl == "warning" else "P3")
+                    locs = res.get("locations", []) or []
+                    uri, line = "", 0
+                    if locs:
+                        pl = locs[0].get("physicalLocation", {})
+                        uri = pl.get("artifactLocation", {}).get("uri", "")
+                        line = int(pl.get("region", {}).get("startLine", 0) or 0)
+                    msg = res.get("message", {}).get("text", "")
+                    rule = res.get("ruleId", "sarif")
+                    findings.append({"tool": tname, "rule": rule, "severity": sev, "file": uri, "line": line, "message": msg[:140]})
+                    tools[tname] += 1
+        except Exception as exc:
+            warnings.append(f"Failed to parse SARIF {sp}: {exc}")
+
+    for lp in lint_xml_paths or []:
+        p = Path(lp)
+        if not p.is_file():
+            warnings.append(f"Android Lint XML not found: {lp}")
+            continue
+        if p.stat().st_size > MAX_REPORT_BYTES:
+            warnings.append(f"Android Lint XML exceeds 20MB safety cap: {lp}")
+            continue
+        try:
+            root = ET.parse(p).getroot()
+            for issue in root.findall(".//issue"):
+                sev_raw = (issue.attrib.get("severity") or "Warning").lower()
+                sev = "P0" if sev_raw == "fatal" else ("P1" if sev_raw == "error" else "P2")
+                loc = issue.find("location")
+                fpath = loc.attrib.get("file", "") if loc is not None else ""
+                line = int(loc.attrib.get("line", "0") or 0) if loc is not None else 0
+                findings.append({
+                    "tool": "AndroidLint",
+                    "rule": issue.attrib.get("id", "Lint"),
+                    "severity": sev,
+                    "file": fpath,
+                    "line": line,
+                    "message": (issue.attrib.get("message") or "")[:140],
+                })
+                tools["AndroidLint"] += 1
+        except Exception as exc:
+            warnings.append(f"Failed to parse Lint XML {lp}: {exc}")
+
+    for jp in junit_paths or []:
+        p = Path(jp)
+        if not p.is_file():
+            warnings.append(f"JUnit XML not found: {jp}")
+            continue
+        if p.stat().st_size > MAX_REPORT_BYTES:
+            warnings.append(f"JUnit XML exceeds 20MB safety cap: {jp}")
+            continue
+        try:
+            root = ET.parse(p).getroot()
+            suites = [root] if root.tag == "testsuite" else root.findall(".//testsuite")
+            for s in suites:
+                test_summary["tests"] += int(s.attrib.get("tests", 0))
+                test_summary["failures"] += int(s.attrib.get("failures", 0))
+                test_summary["errors"] += int(s.attrib.get("errors", 0))
+                test_summary["skipped"] += int(s.attrib.get("skipped", 0))
+            tools["JUnit"] += len(suites)
+        except Exception as exc:
+            warnings.append(f"Failed to parse JUnit XML {jp}: {exc}")
+
+    return {
+        "tools": dict(tools),
+        "findingsCount": len(findings),
+        "findings": findings,
+        "junit": test_summary if junit_paths else None,
+        "warnings": warnings,
+    }
+
+
+# --- Deterministic Scoring, 4-Team Scorecard & Baseline Delta ---
+
+
+def grade_letter(idx):
+    if idx >= 95: return "A+"
+    if idx >= 90: return "A"
+    if idx >= 85: return "A-"
+    if idx >= 80: return "B+"
+    if idx >= 75: return "B"
+    if idx >= 70: return "B-"
+    if idx >= 60: return "C"
+    if idx >= 50: return "D"
+    return "F"
+
+
+def evaluate_score(raw_scores, blockers=None, majors=None, minors=None, nits=None, block_release=False, label="Full 360° Audit"):
+    blockers = list(blockers or [])
+    majors = list(majors or [])
+    minors = list(minors or [])
+    nits = list(nits or [])
+    b_cnt = Counter(blockers)
+    m_cnt = Counter(majors)
+    n_cnt = Counter(minors)
+    t_cnt = Counter(nits)
+
+    scored_dims = {}
+    na_dims = []
+    for mod in MODULE_ORDER:
+        val = raw_scores.get(mod)
+        if val is None or str(val).strip().upper() == "N/A":
+            na_dims.append(mod)
+            continue
+        base = max(0, min(100, int(round(float(val)))))
+        ded = (
+            b_cnt.get(mod, 0) * DEDUCTION_BLOCKER
+            + m_cnt.get(mod, 0) * DEDUCTION_MAJOR
+            + n_cnt.get(mod, 0) * DEDUCTION_MINOR
+            + t_cnt.get(mod, 0) * DEDUCTION_NIT
+        )
+        scored_dims[mod] = max(0, base - ded)
+
+    if not scored_dims:
+        weighted_idx = 0
+    else:
+        total_w = sum(max(1, FOCUS_MODULES[m]["weight"] or 8) for m in scored_dims)
+        weighted_idx = round(sum(scored_dims[m] * max(1, FOCUS_MODULES[m]["weight"] or 8) for m in scored_dims) / total_w)
+
+    idx = weighted_idx
+    gate_applied = False
+    gate_reason = None
+    total_p0 = sum(b_cnt.values())
+    total_p1 = sum(m_cnt.values())
+    sec_p0 = b_cnt.get("security-store", 0) > 0
+
+    if total_p0 > 0 and idx > 50:
+        idx = 50
+        gate_applied = True
+        gate_reason = f"{total_p0} P0 blocker(s) -> max 50"
+    elif total_p1 > 0 and idx > 70:
+        idx = 70
+        gate_applied = True
+        gate_reason = f"{total_p1} P1 major(s) -> max 70"
+
+    if block_release or sec_p0:
+        readiness = "DO NOT RELEASE — SECURITY / STORE BLOCKER"
+    elif total_p0 > 0:
+        readiness = "DO NOT RELEASE — P0 BLOCKER"
+    elif total_p1 > 0 or idx < 75:
+        readiness = "FIX BEFORE RELEASE"
+    elif sum(n_cnt.values()) > 0 or idx < 90:
+        readiness = "RELEASE WITH MINOR NOTES"
+    else:
+        readiness = "READY FOR STORE RELEASE"
+
+    # Compute 4-team scorecard
+    team_scores = {}
+    for team_key in TEAM_LABELS:
+        mods = [m for m in scored_dims if FOCUS_MODULES[m]["team"] == team_key]
+        if not mods:
+            team_scores[team_key] = None
+        else:
+            tw = sum(max(1, FOCUS_MODULES[m]["weight"] or 8) for m in mods)
+            team_scores[team_key] = round(sum(scored_dims[m] * max(1, FOCUS_MODULES[m]["weight"] or 8) for m in mods) / tw)
+
+    return {
+        "label": label,
+        "qualityIndex": idx,
+        "weightedIndex": weighted_idx,
+        "grade": grade_letter(idx),
+        "readiness": readiness,
+        "gateApplied": gate_applied,
+        "gateReason": gate_reason,
+        "dimensions": scored_dims,
+        "naDimensions": na_dims,
+        "teamScores": team_scores,
+        "blockerCounts": dict(b_cnt),
+        "majorCounts": dict(m_cnt),
+        "minorCounts": dict(n_cnt),
+    }
+
+
+def compute_static_score(active_modules, findings):
+    """Auto-compute a deterministic static pre-audit score so terminal users get instant grading without an AI agent."""
+    raw = {}
+    blockers, majors, minors, nits = [], [], [], []
+    # Only static-auditable modules get a static score; purely visual/human ones stay N/A unless findings exist
+    static_capable = {"engineering", "security-store", "performance", "ui-ux", "components", "icons", "marketing", "a11y-rtl", "chaos", "parity"}
+    f_mods = {f["module"] for f in findings if not f["isTest"]}
+    for m in MODULE_ORDER:
+        if m not in active_modules:
+            raw[m] = None
+        elif m in static_capable or m in f_mods:
+            raw[m] = 100
+        else:
+            raw[m] = None
+    for f in findings:
+        if f["isTest"]:
+            continue
+        s, m = f["severity"], f["module"]
+        if s == "P0": blockers.append(m)
+        elif s == "P1": majors.append(m)
+        elif s == "P2": minors.append(m)
+        else: nits.append(m)
+    return evaluate_score(raw, blockers=blockers, majors=majors, minors=minors, nits=nits, label="Static Pre-Audit Score")
+
+
+def compare_baseline(current_data, baseline_path):
+    p = Path(baseline_path)
+    if not p.is_file():
+        return {"warning": f"Baseline file not found: {baseline_path}"}
+    if p.stat().st_size > MAX_REPORT_BYTES:
+        return {"warning": f"Baseline file exceeds 20MB safety cap: {baseline_path}"}
+    try:
+        prev = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        prev_score = (prev.get("staticScore") or prev.get("score") or {}).get("qualityIndex")
+        cur_score = (current_data.get("staticScore") or {}).get("qualityIndex")
+        prev_keys = {(f["rule"], f["file"], f["line"]) for f in prev.get("findings", [])}
+        cur_keys = {(f["rule"], f["file"], f["line"]) for f in current_data.get("findings", [])}
+        return {
+            "baselineFile": str(p.name),
+            "previousScore": prev_score,
+            "currentScore": cur_score,
+            "scoreDelta": (cur_score - prev_score) if (prev_score is not None and cur_score is not None) else None,
+            "resolvedCount": len(prev_keys - cur_keys),
+            "newCount": len(cur_keys - prev_keys),
+            "unchangedCount": len(prev_keys & cur_keys),
+        }
+    except Exception as exc:
+        return {"warning": f"Failed to parse baseline {baseline_path}: {exc}"}
+
+
+# --- Output Renderers (Terminal Card + Standalone Markdown) ---
+
+
+def render_terminal_report(data, st):
+    w = 82
+    topo = data["topology"]
+    sc = data["staticScore"]
+    r = sc["readiness"]
+    badge = (
+        st.red("🔴 " + r) if r.startswith("DO NOT")
+        else (st.yellow("🟠 " + r) if r.startswith("FIX")
+        else (st.yellow("🟡 " + r) if r.startswith("RELEASE WITH") else st.green("🟢 " + r)))
+    )
+    print(card_top("Mobile App Review Prep (360°)", badge, st, width=w))
+    print(card_row("Topology", f"{st.white(topo['topology'])}  {st.dim('targets:')} {st.cyan(', '.join(topo['targetPlatforms']) or 'unknown')}  {st.dim('stacks:')} {', '.join(topo['codeStacks']) or 'unknown'}", st))
+    if topo["uiFrameworks"]:
+        print(card_row("UI Stack", st.cyan(", ".join(topo["uiFrameworks"])), st))
+    cfg = data["config"]
+    cfg_s = st.green(f"✓ {cfg['path']}") if cfg["present"] else st.dim("default profile")
+    if cfg.get("warning"):
+        cfg_s = st.yellow(f"⚠ {cfg['warning']}")
+    flags = f"domain={cfg['domain']} · rtl={'on' if data['rtlActive'] else 'off'} · persian={'on' if data['persianActive'] else 'off'}"
+    print(card_row("Profile", f"{cfg_s}  {st.dim('(' + flags + ')')}", st))
+    mode_tag = f"(mode={data['mode']})"
+    print(card_row("Focus", f"{st.cyan(', '.join(data['activeModules']))}  {st.dim(mode_tag)}", st))
+    refs = ", ".join(st.cyan(f"references/{FOCUS_MODULES[m]['ref']}") for m in data["activeModules"])
+    print(card_row("Load Refs", refs, st))
+
+    idx = sc["qualityIndex"]
+    g = sc["grade"]
+    col = st.green if idx >= 85 else (st.yellow if idx >= 65 else st.red)
+    gate_s = st.yellow(f"  ({sc['gateReason']})") if sc["gateApplied"] else ""
+    print(card_row("Static Grade", f"{col(f'Grade {g}')}  {render_bar(idx, 12, st)} {col(f'{idx:3d}/100')}{gate_s}", st))
+
+    if data.get("baseline"):
+        b = data["baseline"]
+        if b.get("warning"):
+            print(card_row("Baseline", st.yellow(f"⚠ {b['warning']}"), st))
+        else:
+            delta = b.get("scoreDelta")
+            d_str = (st.green(f"+{delta}") if delta > 0 else (st.red(str(delta)) if delta < 0 else st.dim("0"))) if delta is not None else "n/a"
+            print(card_row("Baseline", f"Δ {d_str} pts · {st.green(str(b['resolvedCount']) + ' resolved')} · {st.red(str(b['newCount']) + ' new')}", st))
+
+    # 4-Team Scorecard
+    print(card_sec("Team Scorecard (Static Pre-Audit)", st, width=w))
+    for tkey, tlabel in TEAM_LABELS.items():
+        val = sc["teamScores"].get(tkey)
+        if val is None:
+            print(card_line(f"{st.dim(f'{tlabel:30s}')} {st.gray('[··········]')}  {st.dim('   N/A')}", st))
+        else:
+            tcol = st.green if val >= 85 else (st.yellow if val >= 65 else st.red)
+            print(card_line(f"{st.white(f'{tlabel:30s}')} {render_bar(val, 10, st)} {tcol(f'{val:3d}/100')}", st))
+
+    # Findings
+    f_list = data["findings"]
+    counts = Counter(f["severity"] for f in f_list)
+    summary_c = f"P0:{counts['P0']} · P1:{counts['P1']} · P2:{counts['P2']} · P3:{counts['P3']}"
+    print(card_sec(f"Static Findings ({len(f_list)} · {summary_c})", st, width=w))
+    if not f_list:
+        print(card_line(st.green("✓ Zero static findings in selected focus modules"), st))
+    else:
+        for f in f_list[:25]:
+            s = f["severity"]
+            s_col = st.red(s) if s == "P0" else (st.yellow(s) if s in ("P1", "P2") else st.dim(s))
+            loc = f"{f['file']}:{f['line']}" if f["line"] else f["file"]
+            print(card_line(f"{s_col} {st.cyan('[' + f['module'] + ':' + f['rule'] + ']')} {st.white(loc)}", st))
+            print(card_line(f"   {st.dim(f['snippet'][:96])}", st))
+            print(card_line(f"   {st.green('Fix:')} {st.dim(f['fix'])}", st))
+        if len(f_list) > 25:
+            print(card_line(st.dim(f"... +{len(f_list) - 25} more findings (use --format json or --format markdown for full output)"), st))
+
+    # Screen State Inventory
+    if data["screenInventory"]:
+        inc = [s for s in data["screenInventory"] if s["hasLoading"] and (not s["hasEmpty"] or not s["hasError"])]
+        print(card_sec(f"Screen State Inventory ({len(data['screenInventory'])} screens · {len(inc)} incomplete)", st, width=w))
+        for s in data["screenInventory"][:12]:
+            ld = st.green("L") if s["hasLoading"] else st.gray("·")
+            em = st.green("E") if s["hasEmpty"] else st.yellow("·")
+            er = st.green("R") if s["hasError"] else st.yellow("·")
+            pv = st.cyan("P") if s["hasPreview"] else st.gray("·")
+            sname = f"{s['name']:28s}"
+            print(card_line(f"[{ld}{em}{er}{pv}] {st.white(sname)} {st.dim(s['file'] + ':' + str(s['line']))}", st))
+        print(card_line(st.dim("Legend: L=Loading · E=Empty · R=Error/Retry · P=Preview"), st))
+
+    # Parity Summary
+    if data.get("parity"):
+        par = data["parity"]
+        print(card_sec("Cross-Platform Parity (Android <-> iOS)", st, width=w))
+        if par.get("sharedNote"):
+            print(card_line(st.cyan("ℹ " + par["sharedNote"]), st))
+        an = par["analytics"]
+        print(card_line(f"Analytics    matched={an['matchedCount']} · shared={an['sharedCount']} · drift={len(an['casingDrift'])} · A-only={len(an['androidOnly'])} · iOS-only={len(an['iosOnly'])}", st))
+        lo = par["localization"]
+        print(card_line(f"Localization Android={lo['androidKeys']} keys · iOS={lo['iosKeys']} keys · A-only={len(lo['androidOnly'])} · iOS-only={len(lo['iosOnly'])}", st))
+        dl = par["deeplinks"]
+        print(card_line(f"Deep Links   Android={len(dl['android'])} · iOS={len(dl['ios'])}", st))
+        pm = par["permissions"]
+        print(card_line(f"Permissions  Android={', '.join(pm['android']) or 'none'} | iOS={', '.join(pm['ios']) or 'none'}", st))
+
+    # Screenshots & External Reports
+    ss = data["screenshots"]
+    if ss["count"]:
+        print(card_sec(f"Screenshots Indexed ({ss['count']} · {len(ss['pairedScreens'])} paired A/iOS)", st, width=w))
+        for it in ss["items"][:10]:
+            ptag = f"[{it['platform']:7s}]"
+            scname = f"{it['screen']:20s}"
+            print(card_line(f"{st.cyan(ptag)} {st.white(scname)} {st.dim(it['theme'] + '/' + it['direction'])}  {st.dim(it['rel'])}", st))
+
+    ext = data.get("externalReports")
+    if ext:
+        print(card_sec(f"External Reports ({ext['findingsCount']} findings)", st, width=w))
+        t_bits = ", ".join(f"{k} ({v})" for k, v in sorted(ext["tools"].items()))
+        if t_bits:
+            print(card_line(st.cyan(t_bits), st))
+        if ext.get("junit"):
+            ju = ext["junit"]
+            print(card_line(f"JUnit: tests={ju['tests']} · failures={ju['failures']} · errors={ju['errors']} · skipped={ju['skipped']}", st))
+        for wmsg in ext.get("warnings", [])[:3]:
+            print(card_line(st.yellow(f"⚠ {wmsg}"), st))
+
+    print(card_end(st.dim("💡 Run `--checklist <module>` in terminal, or pair with `mobile-app-review` skill for L2 visual/UX/psychology review."), st))
+
+
+def render_grade_card(res, st):
+    w = 82
+    r = res["readiness"]
+    badge = (
+        st.red("🔴 " + r) if r.startswith("DO NOT")
+        else (st.yellow("🟠 " + r) if r.startswith("FIX")
+        else (st.yellow("🟡 " + r) if r.startswith("RELEASE WITH") else st.green("🟢 " + r)))
+    )
+    print(card_top(f"Mobile App Review · {res['label']}", badge, st, width=w))
+    idx = res["qualityIndex"]
+    g = res["grade"]
+    col = st.green if idx >= 85 else (st.yellow if idx >= 65 else st.red)
+    gate_s = st.yellow(f"  (gated from {res['weightedIndex']} · {res['gateReason']})") if res["gateApplied"] else ""
+    print(card_row("Grade", f"{col(f'Grade {g}')}  {render_bar(idx, 12, st)} {col(f'{idx:3d}/100')}{gate_s}", st, 11))
+    print(card_sec("4-Team Executive Breakdown", st, width=w))
+    for tkey, tlabel in TEAM_LABELS.items():
+        val = res["teamScores"].get(tkey)
+        if val is None:
+            print(card_line(f"{st.dim(f'{tlabel:30s}')} {st.gray('[··········]')}  {st.dim('   N/A')}", st))
+        else:
+            tcol = st.green if val >= 85 else (st.yellow if val >= 65 else st.red)
+            print(card_line(f"{st.white(f'{tlabel:30s}')} {render_bar(val, 10, st)} {tcol(f'{val:3d}/100')}", st))
+    print(card_sec("Module Breakdown", st, width=w))
+    for mod in MODULE_ORDER:
+        if mod in res["dimensions"]:
+            sc = res["dimensions"][mod]
+            sc_col = st.green if sc >= 85 else (st.yellow if sc >= 65 else st.red)
+            tags = []
+            if res["blockerCounts"].get(mod): tags.append(st.red(f"✕ {res['blockerCounts'][mod]} P0"))
+            if res["majorCounts"].get(mod): tags.append(st.yellow(f"⚠ {res['majorCounts'][mod]} P1"))
+            if res["minorCounts"].get(mod): tags.append(st.dim(f"· {res['minorCounts'][mod]} P2"))
+            tag_s = ("  " + " · ".join(tags)) if tags else ""
+            print(card_line(f"{st.white(f'{mod:16s}')} {render_bar(sc, 10, st)} {sc_col(f'{sc:3d}/100')}{tag_s}", st))
+        elif mod in res["naDimensions"]:
+            print(card_line(f"{st.dim(f'{mod:16s}')} {st.gray('[··········]')}  {st.dim('   N/A')}", st))
+    print(card_end(f"Release Readiness: {badge}", st))
+
+
+def render_markdown_report(data):
+    topo = data["topology"]
+    sc = data["staticScore"]
+    out = [
+        f"# Mobile App Review Report ({topo['topology']})",
+        "",
+        f"> **Readiness:** `{sc['readiness']}` · **Static Grade:** `{sc['grade']} ({sc['qualityIndex']}/100)`",
+        f"> **Targets:** `{', '.join(topo['targetPlatforms'])}` · **Stacks:** `{', '.join(topo['codeStacks'])}` · **UI:** `{', '.join(topo['uiFrameworks']) or 'n/a'}`",
+        f"> **Focus Modules:** `{', '.join(data['activeModules'])}` · **RTL:** `{data['rtlActive']}` · **Persian Digits:** `{data['persianActive']}`",
+        "",
+        "## 4-Team Scorecard (Static Pre-Audit)",
+        "| Team | Score |",
+        "| --- | :---: |",
+    ]
+    for tk, tl in TEAM_LABELS.items():
+        v = sc["teamScores"].get(tk)
+        out.append(f"| {tl} | {'N/A' if v is None else f'{v}/100'} |")
+    out += ["", f"## Static Findings ({len(data['findings'])})"]
+    if not data["findings"]:
+        out.append("- Zero static findings detected in active focus modules.")
+    else:
+        for f in data["findings"]:
+            loc = f"{f['file']}:{f['line']}" if f["line"] else f["file"]
+            out.append(f"- **[{f['severity']} · {f['module']} · `{f['rule']}`]** `{loc}` — `{f['snippet']}`  \n  *Fix:* {f['fix']}")
+    if data.get("parity"):
+        par = data["parity"]
+        out += [
+            "",
+            "## Cross-Platform Parity (Android <-> iOS)",
+            f"- **Analytics:** matched `{par['analytics']['matchedCount']}`, shared `{par['analytics']['sharedCount']}`, naming drift `{len(par['analytics']['casingDrift'])}`, Android-only `{len(par['analytics']['androidOnly'])}`, iOS-only `{len(par['analytics']['iosOnly'])}`",
+            f"- **Localization:** Android `{par['localization']['androidKeys']}` keys vs iOS `{par['localization']['iosKeys']}` keys",
+            f"- **Deep Links:** Android `{len(par['deeplinks']['android'])}` vs iOS `{len(par['deeplinks']['ios'])}`",
+            f"- **Permissions:** Android `{', '.join(par['permissions']['android']) or 'none'}` vs iOS `{', '.join(par['permissions']['ios']) or 'none'}`",
+        ]
+    return "\n".join(out)
+
+
+def print_checklist(target):
+    script_dir = Path(__file__).resolve().parent
+    refs_dir = script_dir.parent / "references"
+    if not refs_dir.is_dir():
+        # Fallback when installed as standalone binary in ~/.local/bin without sibling references/
+        for cand in (
+            Path.home() / ".gemini/config/skills/mobile-app-review/references",
+            Path.home() / ".cursor/skills/mobile-app-review/references",
+            Path.home() / ".agents/skills/mobile-app-review/references",
+            Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude"))) / "skills/mobile-app-review/references",
+        ):
+            if cand.is_dir():
+                refs_dir = cand
+                break
+    if not refs_dir.is_dir():
+        print("References directory not found. Install skill files or run from repo.", file=sys.stderr)
+        return 1
+    targets = MODULE_ORDER if target == "all" else [t.strip() for t in target.split(",") if t.strip()]
+    for mod in targets:
+        if mod not in FOCUS_MODULES:
+            print(f"Unknown checklist module: {mod}. Choices: {', '.join(MODULE_ORDER)}, all", file=sys.stderr)
+            return 1
+        rf = refs_dir / FOCUS_MODULES[mod]["ref"]
+        if not rf.is_file():
+            print(f"Missing reference file: {rf}", file=sys.stderr)
+            return 1
+        print(rf.read_text(encoding="utf-8", errors="replace").rstrip())
+        print("\n" + "=" * 72 + "\n")
+    return 0
+
+
+def resolve_focus_modules(mode, focus_arg, topo, dual_repos):
+    if focus_arg:
+        mods = []
+        for raw in focus_arg.split(","):
+            m = raw.strip().lower()
+            if not m:
+                continue
+            if m == "all":
+                return list(MODULE_ORDER)
+            if m not in FOCUS_MODULES:
+                raise SystemExit(f"Unknown --focus module '{m}'. Valid choices: {', '.join(MODULE_ORDER)}, all")
+            if m not in mods:
+                mods.append(m)
+        return mods
+    mods = list(PRESET_MODES[mode])
+    if mode == "full" and (dual_repos or set(topo["targetPlatforms"]) == {"android", "ios"}):
+        if "parity" not in mods:
+            mods.append("parity")
+    return mods
+
+
+def main():
+    p = argparse.ArgumentParser(
+        description="Zero-dependency 360° Mobile App Review CLI (Kotlin Android, Swift iOS, KMP/CMP & Swift-Android)."
+    )
+    p.add_argument("-V", "--version", action="version", version=f"mobile-review-prep {__version__}")
+    p.add_argument("--dir", default=".", help="Project root (single platform, KMP/CMP, Swift-Android/Skip, or monorepo)")
+    p.add_argument("--android", help="Optional separate Android project directory (for dual-repo parity audit)")
+    p.add_argument("--ios", help="Optional separate iOS project directory (for dual-repo parity audit)")
+    p.add_argument("--paths", nargs="*", default=[], help="Optional subset of files/directories to audit")
+    p.add_argument("--mode", choices=list(PRESET_MODES.keys()), default="full", help="Audit preset mode (default: full)")
+    p.add_argument("--focus", help=f"Comma-separated specific module(s) overriding --mode: {', '.join(MODULE_ORDER)}, all")
+    p.add_argument("--config", help="Optional path to .mobile-review.json")
+    p.add_argument("--no-config", action="store_true", help="Ignore .mobile-review.json")
+    p.add_argument("--screenshots", action="append", default=[], help="Optional screenshot or snapshot directory (repeatable)")
+    p.add_argument("--sarif", action="append", default=[], help="Optional SARIF 2.1.0 report file (repeatable)")
+    p.add_argument("--lint-xml", action="append", default=[], help="Optional Android Lint XML report (repeatable)")
+    p.add_argument("--junit", action="append", default=[], help="Optional JUnit XML test report (repeatable)")
+    p.add_argument("--baseline", help="Optional previous --format json report to compute score & finding deltas")
+    p.add_argument("--checklist", help="Print bundled offline checklist(s) directly in terminal (module name, comma list, or 'all')")
+    p.add_argument("--score", help="Compute deterministic 360° Grade from JSON module map (supports null/'N/A')")
+    p.add_argument("--blockers", default="[]", help="JSON list of module IDs with P0 Blocker findings")
+    p.add_argument("--majors", default="[]", help="JSON list of module IDs with P1 Major findings")
+    p.add_argument("--minors", default="[]", help="JSON list of module IDs with P2 Minor findings")
+    p.add_argument("--block-release", action="store_true", help="Force DO NOT RELEASE status")
+    p.add_argument("--format", choices=["terminal", "markdown", "json"], default="terminal", help="Output format (default: terminal)")
+    p.add_argument("--json", action="store_true", help="Shortcut for --format json")
+    p.add_argument("--fail-on", choices=["none", "p0", "p1", "p2"], default="none", help="Exit with code 2 if findings meet severity threshold (CI gate)")
+    p.add_argument("--color", action="store_const", const="always", dest="color_mode", default="auto", help="Force ANSI colors")
+    p.add_argument("--no-color", action="store_const", const="never", dest="color_mode", default="auto", help="Disable ANSI colors")
+    a = p.parse_args()
+
+    out_fmt = "json" if a.json else a.format
+    st = make_style(a.color_mode)
+
+    if a.checklist:
+        sys.exit(print_checklist(a.checklist))
+
+    if a.score:
+        res = evaluate_score(
+            json.loads(a.score),
+            blockers=json.loads(a.blockers),
+            majors=json.loads(a.majors),
+            minors=json.loads(a.minors),
+            block_release=a.block_release,
+        )
+        if out_fmt == "json":
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            render_grade_card(res, st)
+        return
+
+    dual_repos = bool(a.android or a.ios)
+    primary_root = Path(a.android or a.ios or a.dir).resolve()
+    cfg = load_project_config(primary_root, config_path=a.config, disabled=a.no_config)
+
+    roots_info = []
+    if dual_repos:
+        if a.android:
+            af, _ = walk_project_files(a.android, path_filters=a.paths, ignore_globs=cfg["ignorePaths"])
+            roots_info.append({"root": str(Path(a.android).resolve()), "label": "android", "hint": "android", "files": af})
+        if a.ios:
+            ifiles, _ = walk_project_files(a.ios, path_filters=a.paths, ignore_globs=cfg["ignorePaths"])
+            roots_info.append({"root": str(Path(a.ios).resolve()), "label": "ios", "hint": "ios", "files": ifiles})
+    else:
+        fl, _ = walk_project_files(a.dir, path_filters=a.paths, ignore_globs=cfg["ignorePaths"])
+        roots_info.append({"root": str(Path(a.dir).resolve()), "label": "", "hint": None, "files": fl})
+
+    topo = detect_topology(roots_info)
+    active_modules = resolve_focus_modules(a.mode, a.focus, topo, dual_repos)
+    scan = run_static_scans(roots_info, topo, active_modules, cfg)
+    screenshots = index_screenshots(a.screenshots)
+    external = parse_external_reports(a.sarif, a.lint_xml, a.junit)
+    static_score = compute_static_score(active_modules, scan["findings"])
+
+    data = {
+        "version": __version__,
+        "mode": a.mode,
+        "activeModules": active_modules,
+        "recommendedReferences": [FOCUS_MODULES[m]["ref"] for m in active_modules],
+        "topology": topo,
+        "config": cfg,
+        "rtlActive": scan["rtlActive"],
+        "persianActive": scan["persianActive"],
+        "findingsCount": len(scan["findings"]),
+        "findings": scan["findings"],
+        "screenInventory": scan["screenInventory"],
+        "parity": scan["parity"],
+        "screenshots": screenshots,
+        "externalReports": external,
+        "staticScore": static_score,
+    }
+    if a.baseline:
+        data["baseline"] = compare_baseline(data, a.baseline)
+
+    if out_fmt == "json":
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    elif out_fmt == "markdown":
+        print(render_markdown_report(data))
+    else:
+        render_terminal_report(data, st)
+
+    if a.fail_on != "none":
+        max_rank = {"p0": 0, "p1": 1, "p2": 2}[a.fail_on]
+        if any(SEV_RANK.get(f["severity"], 9) <= max_rank and not f["isTest"] for f in scan["findings"]):
+            sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Offline integration tests for `mobile-app-review` across all 4 mobile topologies & clients."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PY = sys.executable
+SCRIPT = ROOT / "tools/mobile-app-review/scripts/mobile-review-prep.py"
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="mobile-review-tests-") as tmp:
+        home = Path(tmp).resolve()
+        env = dict(
+            HOME=str(home),
+            PATH=str(Path(PY).parent) + os.pathsep + os.environ["PATH"],
+            PYTHONDONTWRITEBYTECODE="1",
+            PYTHONUTF8="1",
+            NO_COLOR="1",
+        )
+
+        def run(*cmd, expect_rc=0, cwd=ROOT):
+            p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
+            if p.returncode != expect_rc or "Traceback" in p.stderr:
+                raise AssertionError((cmd, p.returncode, p.stdout, p.stderr))
+            return p.stdout
+
+        # 0. Version & offline terminal --checklist
+        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.0.0"
+        chk = run(PY, SCRIPT, "--checklist", "icons")
+        assert "Parameter-to-Icon Decision Matrix" in chk and "RTL Mirroring" in chk
+
+        # 1. Topology 1: Pure Kotlin Android (Compose + Manifest + Persian RTL + Icons + Components)
+        kt_app = home / "kotlin-android-app"
+        (kt_app / "app/src/main/java/demo").mkdir(parents=True)
+        (kt_app / "app/src/main/res/values").mkdir(parents=True)
+        (kt_app / "app/src/main/res/values-fa").mkdir(parents=True)
+        (kt_app / "app/src/main/res/drawable").mkdir(parents=True)
+        (kt_app / "app/src/main/res/drawable/ic_wallet.png").write_bytes(b"\x89PNG\r\n")
+        (kt_app / "app/build.gradle.kts").write_text(
+            'plugins { id("com.android.application") }\n'
+            'android { defaultConfig { targetSdk = 33 } buildFeatures { compose = true } }\n'
+            'dependencies { implementation("androidx.compose.material3:material3:1.2.0") }\n',
+            encoding="utf-8",
+        )
+        (kt_app / "app/src/main/AndroidManifest.xml").write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+            '  <uses-permission android:name="android.permission.CAMERA"/>\n'
+            '  <application android:usesCleartextTraffic="true">\n'
+            '    <activity android:name=".PayActivity" android:exported="true">\n'
+            '      <intent-filter><data android:scheme="demoapp" android:host="pay"/></intent-filter>\n'
+            '    </activity>\n'
+            '  </application>\n'
+            '</manifest>\n',
+            encoding="utf-8",
+        )
+        (kt_app / "app/src/main/res/values/strings.xml").write_text(
+            '<resources><string name="pay_now">Pay</string><string name="only_android">OnlyA</string></resources>\n',
+            encoding="utf-8",
+        )
+        (kt_app / "app/src/main/res/values-fa/strings.xml").write_text(
+            '<resources><string name="pay_now">پرداخت</string></resources>\n',
+            encoding="utf-8",
+        )
+        (kt_app / "app/src/main/java/demo/WalletScreen.kt").write_text(
+            'package demo\n'
+            'import androidx.compose.runtime.Composable\n'
+            '@Composable\n'
+            'fun WalletScreen(isLoading: Boolean) {\n'
+            '  logEvent("purchase_success", mapOf("email" to userEmail))\n'
+            '  val back = Icons.Default.ArrowBack\n'
+            '  IconButton(onClick = {}, modifier = Modifier.size(32.dp)) {\n'
+            '    Icon(back, contentDescription = null)\n'
+            '  }\n'
+            '  Text("پرداخت سریع", textAlign = TextAlign.Left, color = Color(0xFF123456))\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        (kt_app / ".mobile-review.json").write_text(
+            json.dumps({"domain": "fintech", "hasAuth": True}), encoding="utf-8"
+        )
+
+        kt_full = json.loads(run(PY, SCRIPT, "--dir", kt_app, "--json"))
+        assert kt_full["topology"]["topology"] == "kotlin-android"
+        assert kt_full["topology"]["targetPlatforms"] == ["android"]
+        assert "jetpack-compose" in kt_full["topology"]["uiFrameworks"]
+        assert kt_full["rtlActive"] is True and kt_full["persianActive"] is True
+        kt_rules = {f["rule"] for f in kt_full["findings"]}
+        assert {
+            "android_cleartext_traffic",
+            "android_exported_no_perm",
+            "android_missing_flag_secure",
+            "android_outdated_target_sdk",
+            "directional_icon_no_rtl_mirror",
+            "icon_missing_a11y_label",
+            "icon_png_raster_assets",
+            "touch_target_too_small",
+            "physical_direction_layout",
+            "analytics_pii_leak",
+            "screen_incomplete_states",
+        } <= kt_rules
+        # Surgical single-domain --focus icons must return ONLY icons module findings!
+        kt_icons = json.loads(run(PY, SCRIPT, "--dir", kt_app, "--focus", "icons", "--json"))
+        assert kt_icons["activeModules"] == ["icons"]
+        assert kt_icons["recommendedReferences"] == ["06-iconography.md"]
+        assert kt_icons["findings"] and all(f["module"] == "icons" for f in kt_icons["findings"])
+        # CI gate --fail-on p0 must exit 2
+        run(PY, SCRIPT, "--dir", kt_app, "--fail-on", "p0", expect_rc=2)
+        # Standalone Markdown & Terminal outputs work cleanly without an AI agent
+        md_out = run(PY, SCRIPT, "--dir", kt_app, "--format", "markdown")
+        assert "# Mobile App Review Report (kotlin-android)" in md_out
+        term_out = run(PY, SCRIPT, "--dir", kt_app)
+        assert "Mobile App Review Prep (360°)" in term_out and "4-Team" not in term_out and "Team Scorecard" in term_out
+
+        # 2. Topology 2: Pure Swift iOS (SwiftUI + Info.plist + StoreKit/Auth checks)
+        ios_app = home / "swift-ios-app"
+        (ios_app / "Sources").mkdir(parents=True)
+        (ios_app / "Resources/en.lproj").mkdir(parents=True)
+        (ios_app / "Info.plist").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<plist version="1.0"><dict>\n'
+            '<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>\n'
+            '<key>NSCameraUsageDescription</key><string>Cam</string>\n'
+            '<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>otherapp</string></array></dict></array>\n'
+            '</dict></plist>\n',
+            encoding="utf-8",
+        )
+        (ios_app / "Resources/en.lproj/Localizable.strings").write_text(
+            '"pay_now" = "Pay";\n"only_ios" = "OnlyI";\n', encoding="utf-8"
+        )
+        (ios_app / "Sources/CheckoutView.swift").write_text(
+            'import SwiftUI\n'
+            'import StoreKit\n'
+            'struct CheckoutView: View {\n'
+            '  @ObservedObject var vm = CheckoutVM()\n'
+            '  var body: some View {\n'
+            '    let _ = DateFormatter()\n'
+            '    let _ = GIDSignIn.sharedInstance\n'
+            '    let _ = UserDefaults.standard.set(token, forKey: "auth_token")\n'
+            '    let _ = track("purchaseSuccess")\n'
+            '    Button { } label: { Image(systemName: "arrow.right") }.frame(width: 30, height: 30)\n'
+            '  }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        ios_full = json.loads(run(PY, SCRIPT, "--dir", ios_app, "--json"))
+        assert ios_full["topology"]["topology"] == "swift-ios"
+        assert ios_full["topology"]["targetPlatforms"] == ["ios"]
+        ios_rules = {f["rule"] for f in ios_full["findings"]}
+        assert {
+            "swift_observed_object_init",
+            "swiftui_formatter_in_body",
+            "ios_ats_arbitrary_loads",
+            "ios_userdefaults_secret",
+            "ios_missing_privacy_manifest",
+            "store_social_without_apple_signin",
+            "store_iap_without_restore",
+            "touch_target_too_small",
+            "icon_missing_a11y_label",
+        } <= ios_rules
+
+        # 3. Dual-repo Parity Check (Android <-> iOS)
+        par = json.loads(run(PY, SCRIPT, "--android", kt_app, "--ios", ios_app, "--mode", "parity", "--json"))
+        par_rules = {f["rule"] for f in par["findings"]}
+        assert "parity_analytics_naming_drift" in par_rules
+        assert "parity_deeplink_mismatch" in par_rules
+        assert "parity_l10n_keys_mismatch" in par_rules
+        assert ["purchase_success", "purchaseSuccess"] in par["parity"]["analytics"]["casingDrift"]
+
+        # 4. Topology 3: KMP / Compose Multiplatform (Android + iOS)
+        kmp_app = home / "kmp-cmp-app"
+        for sub in ("composeApp/src/commonMain/kotlin", "composeApp/src/androidMain/kotlin", "composeApp/src/iosMain/kotlin"):
+            (kmp_app / sub).mkdir(parents=True)
+        (kmp_app / "composeApp/build.gradle.kts").write_text(
+            'plugins { kotlin("multiplatform"); id("org.jetbrains.compose"); id("com.android.application") }\n'
+            'kotlin { iosArm64(); iosSimulatorArm64() }\n',
+            encoding="utf-8",
+        )
+        (kmp_app / "composeApp/src/commonMain/kotlin/SharedScreen.kt").write_text(
+            'import android.util.Log\n'
+            'expect fun platformName(): String\n'
+            '@Composable fun HomeScreen() { FloatingActionButton(onClick = {}) {}; logEvent("shared_open") }\n',
+            encoding="utf-8",
+        )
+        (kmp_app / "composeApp/src/androidMain/kotlin/Platform.android.kt").write_text(
+            'actual fun platformName(): String = "Android"\n', encoding="utf-8"
+        )
+        kmp_full = json.loads(run(PY, SCRIPT, "--dir", kmp_app, "--json"))
+        assert kmp_full["topology"]["topology"] == "kmp-multiplatform"
+        assert kmp_full["topology"]["targetPlatforms"] == ["android", "ios"]
+        assert "compose-multiplatform" in kmp_full["topology"]["uiFrameworks"]
+        kmp_rules = {f["rule"] for f in kmp_full["findings"]}
+        assert {"kmp_common_platform_import", "kmp_expect_without_actual", "cmp_android_idiom_on_ios"} <= kmp_rules
+        # Shared commonMain analytics must NOT trigger false parity mismatch
+        assert kmp_full["parity"]["analytics"]["sharedCount"] == 1
+        assert "parity_analytics_missing" not in kmp_rules
+
+        # 5. Topology 4: Swift on Android (Skip / Swift Android SDK)
+        skip_app = home / "swift-android-app"
+        (skip_app / "Sources/DemoApp").mkdir(parents=True)
+        (skip_app / "Sources/DemoApp/Skip").mkdir(parents=True)
+        (skip_app / "Sources/DemoApp/Skip/skip.yml").write_text("skip:\n  mode: 'transpiled'\n", encoding="utf-8")
+        (skip_app / "Package.swift").write_text(
+            '// swift-tools-version: 5.9\nlet deps = ["skip", "skip-ui"]\n', encoding="utf-8"
+        )
+        (skip_app / "Sources/DemoApp/MainView.swift").write_text(
+            'import SwiftUI\n'
+            'import UIKit\n'
+            'struct MainView: View { var body: some View { Text("Hello") } }\n',
+            encoding="utf-8",
+        )
+        skip_full = json.loads(run(PY, SCRIPT, "--dir", skip_app, "--json"))
+        assert skip_full["topology"]["topology"] == "swift-android"
+        assert skip_full["topology"]["targetPlatforms"] == ["android", "ios"]
+        assert "swift-android" in skip_full["topology"]["codeStacks"]
+        assert any(f["rule"] == "swift_android_unguarded_ios_api" for f in skip_full["findings"])
+
+        # 6. Screenshots indexing, SARIF / Lint XML / JUnit ingestion, Baseline delta & Deterministic --score
+        ss_dir = home / "shots"
+        ss_dir.mkdir()
+        (ss_dir / "home_android_dark_rtl.png").write_bytes(b"\x89PNG\r\n")
+        (ss_dir / "home_ios_dark_rtl.png").write_bytes(b"\x89PNG\r\n")
+        sarif_f = home / "sample.sarif"
+        sarif_f.write_text(json.dumps({
+            "runs": [{"tool": {"driver": {"name": "Detekt"}}, "results": [{"ruleId": "MagicNumber", "level": "warning", "message": {"text": "Avoid magic number"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "WalletScreen.kt"}, "region": {"startLine": 7}}}]}]}]
+        }), encoding="utf-8")
+        lint_f = home / "lint.xml"
+        lint_f.write_text('<issues><issue id="UnusedResources" severity="Warning" message="Unused"><location file="strings.xml" line="1"/></issue></issues>', encoding="utf-8")
+        junit_f = home / "junit.xml"
+        junit_f.write_text('<testsuite tests="10" failures="1" errors="0" skipped="0"/>', encoding="utf-8")
+        base_f = home / "baseline.json"
+        base_f.write_text(json.dumps(kt_full), encoding="utf-8")
+
+        rich = json.loads(run(
+            PY, SCRIPT, "--dir", kt_app,
+            "--screenshots", ss_dir, "--sarif", sarif_f, "--lint-xml", lint_f, "--junit", junit_f,
+            "--baseline", base_f, "--json"
+        ))
+        assert rich["screenshots"]["count"] == 2 and rich["screenshots"]["pairedScreens"] == ["home"]
+        assert rich["externalReports"]["findingsCount"] == 2 and rich["externalReports"]["junit"]["failures"] == 1
+        assert rich["baseline"]["scoreDelta"] == 0 and rich["baseline"]["resolvedCount"] == 0
+
+        graded = json.loads(run(
+            PY, SCRIPT, "--score", json.dumps({"engineering": 92, "icons": 84, "product": None}),
+            "--majors", '["icons"]', "--json"
+        ))
+        assert graded["dimensions"]["icons"] == 69 and "product" in graded["naDimensions"]
+        assert graded["qualityIndex"] == 70 and graded["gateApplied"] is True
+
+        # 6b. Security regression: symlinks escaping project root must be skipped & never read
+        outside_secret = home / "outside_secret.kt"
+        outside_secret.write_text('val apiKey = "sk_live_ESCAPE_TEST_SECRET_1234567890"\n', encoding="utf-8")
+        escape_link = kt_app / "app/src/main/java/demo/LeakLink.kt"
+        escape_link.symlink_to(outside_secret)
+        sec_check = json.loads(run(PY, SCRIPT, "--dir", kt_app, "--focus", "security-store", "--json"))
+        assert "ESCAPE_TEST_SECRET" not in json.dumps(sec_check)
+        escape_link.unlink()
+
+        # 7. Standalone `cli`-only install (no AI agents) + root `--clients cli` + full 4-client install
+        run("sh", "install.sh", "--only", "mobile-app-review", "--clients", "cli")
+        cli_bin = home / ".local/bin/mobile-review-prep"
+        assert cli_bin.exists()
+        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.0.0"
+        assert "RTL Mirroring" in run(str(cli_bin), "--checklist", "icons")
+        assert not (home / ".gemini/config/skills/mobile-app-review").exists()
+        assert not (home / ".cursor/skills/mobile-app-review").exists()
+
+        run("sh", "install.sh", "--only", "mobile-app-review", "--clients", "all", "--force")
+        for skill_root in (
+            home / ".gemini/config/skills/mobile-app-review",
+            home / ".cursor/skills/mobile-app-review",
+            home / ".agents/skills/mobile-app-review",
+            home / ".claude/skills/mobile-app-review",
+        ):
+            assert (skill_root / "SKILL.md").is_file()
+            assert len(list((skill_root / "references").glob("*.md"))) == 12
+            assert (skill_root / "scripts/mobile-review-prep.py").is_file()
+
+        print("OK  mobile-app-review (Kotlin Android, Swift iOS, KMP/CMP, Swift-Android/Skip, --focus, parity, L2/L3 reports, baseline, cli & all 4 clients)")
+
+
+if __name__ == "__main__":
+    main()

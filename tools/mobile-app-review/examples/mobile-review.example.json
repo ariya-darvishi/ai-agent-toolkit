@@ -1,0 +1,20 @@
+{
+  "domain": "fintech",
+  "rtlSupport": true,
+  "persianDigits": true,
+  "hasIap": true,
+  "hasAuth": true,
+  "hasAds": false,
+  "designSystem": {
+    "notes": "Use semantic MaterialTheme / Asset Catalog tokens and AppPrimaryButton."
+  },
+  "analyticsWrappers": [
+    "AppAnalytics.log",
+    "Telemetry.send"
+  ],
+  "ignorePaths": [
+    "**/generated/**",
+    "**/fixtures/**"
+  ],
+  "ignoreRules": []
+}

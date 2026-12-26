@@ -329,5 +329,6 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     assert any(h["scan"]=="removed_guard" and "Authorize" in h["snippet"] for h in cs_diff["prescanHits"])
     print("OK  code-review-prep v1.2.0 (--version, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
     print(run(PY,"tests/handoff.py").strip())
+    print(run(PY,"tests/mobile_review.py").strip())
     print(run("sh","tools/step-budget/smoke-test.sh").strip())
     print("All checks passed. Client integration remains a separate test.")
