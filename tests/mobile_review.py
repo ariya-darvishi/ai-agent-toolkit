@@ -30,9 +30,12 @@ def main():
             return p.stdout
 
         # 0. Version & offline terminal --checklist
-        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.0.0"
+        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.1.0"
         chk = run(PY, SCRIPT, "--checklist", "icons")
         assert "Parameter-to-Icon Decision Matrix" in chk and "RTL Mirroring" in chk
+        assert "Skiko iOS" in run(PY, SCRIPT, "--checklist", "motion")
+        assert "Migration Safety" in run(PY, SCRIPT, "--checklist", "database")
+        assert "Exhaustive Per-Screen" in run(PY, SCRIPT, "--checklist", "states-lists")
 
         # 1. Topology 1: Pure Kotlin Android (Compose + Manifest + Persian RTL + Icons + Components)
         kt_app = home / "kotlin-android-app"
@@ -260,11 +263,93 @@ def main():
         assert "ESCAPE_TEST_SECRET" not in json.dumps(sec_check)
         escape_link.unlink()
 
+        # 6c. New v1.1.0 modules: states-lists, motion (Compose/CMP Skiko + SwiftUI), and database (Room + SQLDelight + SwiftData)
+        deep_app = home / "deep-mobile-app"
+        for sub in ("composeApp/src/commonMain/kotlin", "composeApp/src/commonMain/sqldelight/demo", "composeApp/src/androidMain", "iosApp/Sources"):
+            (deep_app / sub).mkdir(parents=True)
+        (deep_app / "composeApp/build.gradle.kts").write_text(
+            'plugins { kotlin("multiplatform"); id("org.jetbrains.compose"); id("com.android.application"); id("app.cash.sqldelight") }\n'
+            'kotlin { iosArm64() }\n',
+            encoding="utf-8",
+        )
+        (deep_app / "composeApp/src/androidMain/AndroidManifest.xml").write_text('<manifest><application/></manifest>\n', encoding="utf-8")
+        (deep_app / "composeApp/src/commonMain/kotlin/FeedScreen.kt").write_text(
+            'package demo\n'
+            '@Composable\n'
+            'fun FeedScreen(isLoading: Boolean, isError: Boolean, items: LazyPagingItems<String>) {\n'
+            '  val inf = rememberInfiniteTransition()\n'
+            '  val shimmerBrush = Brush.linearGradient(listOf(Color.Gray, Color.White))\n'
+            '  Box(Modifier.offset(x = animatedOffset).alpha(animatedAlpha))\n'
+            '  val trans = AnimatedContentTransitionScope.SlideDirection.Left\n'
+            '  LazyColumn {\n'
+            '    items(list) { AsyncImage(model = it, contentDescription = null) }\n'
+            '  }\n'
+            '}\n'
+            '@Entity(tableName = "orders", foreignKeys = [ForeignKey(entity = User::class, parentColumns = ["id"], childColumns = ["userId"])])\n'
+            'data class OrderEntity(val id: Long, val userId: Long, val totalPrice: Double, val avatarImage: ByteArray)\n'
+            '@Database(entities = [OrderEntity::class], version = 2, exportSchema = false)\n'
+            'abstract class AppDb { fun build() { allowMainThreadQueries(); fallbackToDestructiveMigration() } }\n',
+            encoding="utf-8",
+        )
+        (deep_app / "composeApp/src/commonMain/sqldelight/demo/1.sqm").write_text(
+            'CREATE TABLE wallet_tx (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), amount REAL);\n'
+            'ALTER TABLE wallet_tx ADD COLUMN currency TEXT NOT NULL;\n',
+            encoding="utf-8",
+        )
+        (deep_app / "iosApp/Sources/FeedSwiftView.swift").write_text(
+            'import SwiftUI\n'
+            'import SwiftData\n'
+            '@Model class SavedOrder { var id: String = ""; var totalAmount: Double = 0; var photoData: Data = Data() }\n'
+            'struct FeedSwiftView: View {\n'
+            '  var body: some View {\n'
+            '    LazyVStack {\n'
+            '      ForEach(items) { item in Text(item).shadow(radius: 4) }\n'
+            '    }.animation(.easeInOut)\n'
+            '    Circle().animation(.linear.repeatForever(autoreverses: false), value: flag)\n'
+            '  }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        sl_res = json.loads(run(PY, SCRIPT, "--dir", deep_app, "--focus", "states-lists", "--json"))
+        sl_rules = {f["rule"] for f in sl_res["findings"]}
+        assert {"list_missing_content_type", "paging_incomplete_load_state", "image_missing_placeholder_error", "screen_error_missing_retry", "screen_missing_pull_to_refresh"} <= sl_rules
+        assert sl_res["screenInventory"] and sl_res["screenInventory"][0]["hasListPaging"] is True
+
+        mo_res = json.loads(run(PY, SCRIPT, "--dir", deep_app, "--focus", "motion", "--json"))
+        mo_rules = {f["rule"] for f in mo_res["findings"]}
+        assert {
+            "motion_infinite_transition_leak",
+            "motion_offset_recomposition",
+            "motion_alpha_scale_recomposition",
+            "motion_shimmer_brush_alloc",
+            "motion_rtl_physical_slide",
+            "motion_missing_reduce_motion",
+            "motion_missing_predictive_back",
+            "swiftui_deprecated_implicit_animation",
+            "swiftui_repeat_forever_leak",
+            "swiftui_blur_shadow_in_list",
+        } <= mo_rules
+
+        db_res = json.loads(run(PY, SCRIPT, "--dir", deep_app, "--focus", "database", "--json"))
+        db_rules = {f["rule"] for f in db_res["findings"]}
+        assert {
+            "db_destructive_migration",
+            "db_room_main_thread_queries",
+            "db_export_schema_false",
+            "db_foreign_key_unindexed",
+            "db_float_money_column",
+            "db_blob_media_column",
+            "db_alter_not_null_no_default",
+            "db_swiftdata_unversioned_model",
+            "db_sqldelight_missing_verify",
+        } <= db_rules
+        assert len(db_res["dbInventory"]["tables"]) >= 3 and len(db_res["dbInventory"]["migrations"]) >= 1
+
         # 7. Standalone `cli`-only install (no AI agents) + root `--clients cli` + full 4-client install
         run("sh", "install.sh", "--only", "mobile-app-review", "--clients", "cli")
         cli_bin = home / ".local/bin/mobile-review-prep"
         assert cli_bin.exists()
-        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.0.0"
+        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.1.0"
         assert "RTL Mirroring" in run(str(cli_bin), "--checklist", "icons")
         assert not (home / ".gemini/config/skills/mobile-app-review").exists()
         assert not (home / ".cursor/skills/mobile-app-review").exists()
@@ -277,10 +362,10 @@ def main():
             home / ".claude/skills/mobile-app-review",
         ):
             assert (skill_root / "SKILL.md").is_file()
-            assert len(list((skill_root / "references").glob("*.md"))) == 12
+            assert len(list((skill_root / "references").glob("*.md"))) == 15
             assert (skill_root / "scripts/mobile-review-prep.py").is_file()
 
-        print("OK  mobile-app-review (Kotlin Android, Swift iOS, KMP/CMP, Swift-Android/Skip, --focus, parity, L2/L3 reports, baseline, cli & all 4 clients)")
+        print("OK  mobile-app-review v1.1.0 (4 topologies, 15 modules incl. states-lists/motion/database, parity, symlink guard, cli & all 4 clients)")
 
 
 if __name__ == "__main__":

@@ -15,12 +15,23 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
 | [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
-| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.0.0` | `mobile-app-review/v1.0.0` | `mobile-review-prep --version` |
+| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.1.0` | `mobile-app-review/v1.1.0` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[mobile-app-review/v1.1.0]` — 2026-12-26
+
+### Added
+- **3 deep new surgical `--focus` domains (`references/13..15.md` — 15 total modules):**
+  - **`states-lists` (`references/13-states-shimmers-lists-paging.md`):** Exhaustive 8-flag per-screen & bottom-sheet state matrix (`Loading`, `Shimmer`, `Empty`, `Error`, `Offline`, `Pull-to-Refresh`, `Retry`, `Preview`), `LazyColumn`/`LazyRow` `contentType` & `Paging 3` `LoadState` completeness, async image placeholder/error checks, and iOS 120Hz ProMotion list smoothness.
+  - **`motion` (`references/14-animations-jank-motion.md`):** Composition/Layout/Draw phase animation audit (`Modifier.offset` vs lambda, `alpha`/`scale` vs `graphicsLayer`, shimmer `Brush.linearGradient` caching via `drawWithCache`), Skiko iOS `rememberInfiniteTransition()` & SwiftUI `.repeatForever` battery leaks, deprecated implicit `.animation(...)`, list `.blur`/`.shadow` jank, RTL/Persian physical slide direction bugs, Reduce Motion & Predictive Back checks, and a 3-tier `Fix / Improve / Add` Motion Roadmap.
+  - **`database` (`references/15-database-tables-migrations.md`):** Local DB tables & migrations inventory (`dbInventory`) and static checks across Room, KMP SQLDelight (`.sq`/`.sqm`), CoreData, SwiftData (`@Model`/`VersionedSchema`), and SQLite — flagging destructive migrations, `allowMainThreadQueries()`, `exportSchema = false`, unindexed foreign keys, `Float`/`Double`/`REAL` money columns, `ALTER TABLE ADD COLUMN NOT NULL` without `DEFAULT`, media BLOBs, and missing SQLDelight `verifyMigrations`.
+- Offline tests for `states-lists`, `motion` (Compose/CMP Skiko + SwiftUI), and `database` (Room + SQLDelight `.sq`/`.sqm` + SwiftData) in [`tests/mobile_review.py`](tests/mobile_review.py).
 
 ---
 

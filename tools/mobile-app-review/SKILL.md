@@ -1,6 +1,6 @@
 ---
 name: mobile-app-review
-description: 360-degree mobile app audit for Android, iOS, KMP/Compose Multiplatform, and Swift-on-Android (Skip/Swift Android SDK). Covers 11 modular domains plus cross-platform parity — engineering, security & store compliance, performance, UI/UX & native idioms, component selection & placement, iconography, product & monetization, marketing & analytics, UX psychology & ethics, accessibility/RTL/Persian, and real-world chaos. Supports single-domain surgical audits, visual screenshot review, and deterministic A–F grading.
+description: 360-degree mobile app audit for Android, iOS, KMP/Compose Multiplatform, and Swift-on-Android (Skip/Swift Android SDK). Covers 14 modular domains plus cross-platform parity — engineering, security & store compliance, performance, UI/UX & native idioms, component selection & placement, iconography, product & monetization, marketing & analytics, UX psychology & ethics, accessibility/RTL/Persian, real-world chaos, screen/sheet states/shimmers/lists/paging, animations/jank/motion/Skiko battery, and local database tables & migrations. Supports single-domain surgical audits, visual screenshot review, and deterministic A–F grading.
 ---
 
 # 360° Mobile App Review (Android · iOS · KMP · Swift-Android)
@@ -35,6 +35,9 @@ mobile-review-prep --dir . --mode full
 | `psychology` | `references/09-psychology-ethics.md` | Hick/Fitts/Jakob/Miller/Gestalt, Goal-Gradient, Peak-End, trust signals, anti-dark-patterns |
 | `a11y-rtl` | `references/10-accessibility-rtl-l10n.md` | WCAG contrast, TalkBack/VoiceOver, Dynamic Type 200%, RTL layout, BiDi, Persian digits & Jalali |
 | `chaos` | `references/11-realworld-device-chaos.md` | Small/Foldable/Low-RAM matrix, 2G/Captive Portal/offline, Process Death, permission revocation |
+| `states-lists` | `references/13-states-shimmers-lists-paging.md` | Exhaustive per-screen/sheet states (Load/Shimmer/Empty/Error/Offline/PTR/Retry), LazyColumn/Paging, 120Hz iOS |
+| `motion` | `references/14-animations-jank-motion.md` | Shimmer engine, Composition/Layout/Draw phases, Skiko iOS InfiniteTransition leaks, RTL transitions, Reduce Motion, Predictive Back, Fix/Improve/Add roadmap |
+| `database` | `references/15-database-tables-migrations.md` | Local DB tables, PK/FK/indices, money/blob types, Room/SQLDelight/CoreData/SwiftData migrations & WAL safety |
 | `parity` | `references/12-cross-platform-parity.md` | Android ↔ iOS parity (analytics, l10n, deep links, permissions, feature flags, UI) — KMP/Skip aware |
 
 ## 3. Verification & Proof Rules (Zero Guesses)
@@ -64,5 +67,5 @@ mobile-review-prep --score '{"engineering":92,"security-store":96,"icons":84}' -
    - Exact source quote or visual observation
    - **Impact:** concrete user/business/store risk (1–2 lines)
    - **Minimal Fix:** smallest concrete code/design fix
-4. **Screen State & Cross-Platform Parity Summary** *(when applicable)*.
+4. **Screen/Sheet State Matrix, Database Inventory, Motion Roadmap (Fix/Improve/Add) & Cross-Platform Parity** *(when applicable)*.
 5. **Pre-Scan Disposition & Runtime Verification Commands:** compact disposition table + copy-paste Maestro/Gradle/Xcode/a11y test commands.

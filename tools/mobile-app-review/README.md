@@ -38,7 +38,7 @@ mobile-review-prep --version
 
 ---
 
-## 12 Modular Domains (`--focus`) — Call Any Single Domain or Combine Freely
+## 15 Modular Domains (`--focus`) — Call Any Single Domain or Combine Freely
 
 | `#` | Focus ID (`--focus`) | Reference Checklist | Covers |
 | :---: | --- | --- | --- |
@@ -53,16 +53,19 @@ mobile-review-prep --version
 | 9 | `psychology` | [`references/09-psychology-ethics.md`](references/09-psychology-ethics.md) | Hick/Fitts/Jakob/Miller/Gestalt, Goal-Gradient, Peak-End, trust signals, anti-dark-pattern audit |
 | 10 | `a11y-rtl` | [`references/10-accessibility-rtl-l10n.md`](references/10-accessibility-rtl-l10n.md) | WCAG contrast, TalkBack/VoiceOver, Dynamic Type 200%, RTL layout, BiDi, Persian digits & Jalali |
 | 11 | `chaos` | [`references/11-realworld-device-chaos.md`](references/11-realworld-device-chaos.md) | Compact/Foldable/Low-RAM matrix, 2G/Captive Portal/offline, Process Death, permission revocation |
+| 12 | `states-lists` | [`references/13-states-shimmers-lists-paging.md`](references/13-states-shimmers-lists-paging.md) | Exhaustive Screen & Sheet state matrix (Load/Shimmer/Empty/Error/Offline/PTR/Retry), LazyColumn/Paging, 120Hz iOS |
+| 13 | `motion` | [`references/14-animations-jank-motion.md`](references/14-animations-jank-motion.md) | Shimmer engine, Composition/Layout/Draw phases, Skiko iOS `InfiniteTransition` battery leaks, RTL transitions, Reduce Motion, Predictive Back & Motion Roadmap |
+| 14 | `database` | [`references/15-database-tables-migrations.md`](references/15-database-tables-migrations.md) | Local DB tables, PK/FK/indices, money/blob safety, Room/SQLDelight/CoreData/SwiftData migrations & WAL |
 | + | `parity` | [`references/12-cross-platform-parity.md`](references/12-cross-platform-parity.md) | Android ↔ iOS parity (analytics, l10n, deep links, permissions, feature flags, UI) — KMP & Skip aware |
 
 ### Team Presets (`--mode`)
-- `quick` — `engineering, security-store, performance, a11y-rtl`
-- `tech` — `engineering, security-store, performance, chaos`
-- `design` — `ui-ux, components, icons, a11y-rtl`
+- `quick` — `engineering, security-store, performance, database, a11y-rtl`
+- `tech` — `engineering, security-store, performance, states-lists, database, chaos`
+- `design` — `ui-ux, components, icons, motion, states-lists, a11y-rtl`
 - `growth` — `product, marketing, psychology`
-- `release` — `security-store, performance, marketing, chaos`
+- `release` — `security-store, performance, states-lists, database, marketing, chaos`
 - `parity` — `parity` (Android ↔ iOS)
-- `full` *(default)* — All 11 core domains (+ `parity` automatically when both Android & iOS targets exist)
+- `full` *(default)* — All 14 core domains (+ `parity` automatically when both Android & iOS targets exist)
 
 ---
 
@@ -74,6 +77,9 @@ mobile-review-prep --dir /path/to/mobile-app
 
 # Call ONE specific domain surgically
 mobile-review-prep --dir /path/to/app --focus icons
+mobile-review-prep --dir /path/to/app --focus states-lists
+mobile-review-prep --dir /path/to/app --focus motion
+mobile-review-prep --dir /path/to/app --focus database
 mobile-review-prep --dir /path/to/app --focus components,icons,a11y-rtl
 
 # Dual-repo Android <-> iOS Parity Check

@@ -6,7 +6,7 @@ zero-token pre-scanner & deterministic grader for the `mobile-app-review` Agent 
 Python 3.9+ standard library only. Strictly offline & read-only.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 import argparse
 from collections import Counter, defaultdict
@@ -88,6 +88,24 @@ FOCUS_MODULES = {
         "weight": 4,
         "title": "Real-World & Chaos Resilience",
     },
+    "states-lists": {
+        "ref": "13-states-shimmers-lists-paging.md",
+        "team": "engineering",
+        "weight": 8,
+        "title": "Screen States, Shimmers, Lists & Paging",
+    },
+    "motion": {
+        "ref": "14-animations-jank-motion.md",
+        "team": "design_ux",
+        "weight": 7,
+        "title": "Animations, Jank & Motion Design",
+    },
+    "database": {
+        "ref": "15-database-tables-migrations.md",
+        "team": "engineering",
+        "weight": 8,
+        "title": "Database Tables & Migrations",
+    },
     "parity": {
         "ref": "12-cross-platform-parity.md",
         "team": "product_growth",
@@ -106,11 +124,11 @@ TEAM_LABELS = {
 }
 
 PRESET_MODES = {
-    "quick": ["engineering", "security-store", "performance", "a11y-rtl"],
-    "tech": ["engineering", "security-store", "performance", "chaos"],
-    "design": ["ui-ux", "components", "icons", "a11y-rtl"],
+    "quick": ["engineering", "security-store", "performance", "database", "a11y-rtl"],
+    "tech": ["engineering", "security-store", "performance", "states-lists", "database", "chaos"],
+    "design": ["ui-ux", "components", "icons", "motion", "states-lists", "a11y-rtl"],
     "growth": ["product", "marketing", "psychology"],
-    "release": ["security-store", "performance", "marketing", "chaos"],
+    "release": ["security-store", "performance", "states-lists", "database", "marketing", "chaos"],
     "parity": ["parity"],
     "full": [m for m in MODULE_ORDER if m != "parity"],
 }
@@ -143,7 +161,7 @@ IGNORED_DIRS = {
     ".handoffs",
 }
 
-SOURCE_EXTS = {".kt", ".kts", ".java", ".swift", ".m", ".mm", ".h", ".xml", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements", ".yml", ".yaml", ".env", ".json", ".gradle"}
+SOURCE_EXTS = {".kt", ".kts", ".java", ".swift", ".m", ".mm", ".h", ".xml", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements", ".yml", ".yaml", ".env", ".json", ".gradle", ".sq", ".sqm", ".sql"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_SCAN_BYTES = 512 * 1024
 MAX_REPORT_BYTES = 20 * 1024 * 1024
@@ -608,6 +626,16 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
         "expect_decls": set(),
         "actual_decls": set(),
         "icon_png_files": [],
+        "has_animations": False,
+        "has_reduce_motion": False,
+        "has_predictive_back": False,
+        "motion_inventory": [],
+        "db_tables": [],
+        "db_migrations": [],
+        "has_swiftdata_model": False,
+        "has_swiftdata_versioned_schema": False,
+        "has_sqldelight": False,
+        "has_sqldelight_verify": False,
     }
 
     def add_finding(rule, module, severity, file_rel, line, snippet, fix, platform=None, is_test=False):
@@ -672,6 +700,25 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                 agg["has_persian_digit_helper"] = True
             if re.search(r"SKStoreReviewController|requestReview|ReviewManagerFactory|launchReviewFlow", text):
                 agg["has_review_prompt"] = True
+            if re.search(r"rememberInfiniteTransition|animateFloatAsState|animateDpAsState|AnimatedVisibility|AnimatedContent|withAnimation|\.transition\(|repeatForever|TimelineView|CADisplayLink", text):
+                agg["has_animations"] = True
+            if re.search(r"accessibilityReduceMotion|isReduceMotionEnabled|ANIMATOR_DURATION_SCALE|reduceMotion|prefersReducedMotion|LocalMotionDurationScale", text, re.I):
+                agg["has_reduce_motion"] = True
+            if 'enableOnBackInvokedCallback="true"' in text:
+                agg["has_predictive_back"] = True
+            if "@Model" in text and ext == ".swift":
+                agg["has_swiftdata_model"] = True
+            if re.search(r"VersionedSchema|SchemaMigrationPlan", text):
+                agg["has_swiftdata_versioned_schema"] = True
+            if "sqldelight" in text.lower() and ext in (".gradle", ".kts"):
+                agg["has_sqldelight"] = True
+                if "verifyMigrations" in text:
+                    agg["has_sqldelight_verify"] = True
+
+            # --- Database SQL / SQLDelight (.sq / .sqm / .sql) scans ---
+            if ext in (".sq", ".sqm", ".sql") and ("database" in active) and not is_test:
+                _scan_sql_schema_file(text, rel_disp, ext, role, add_finding, agg)
+                continue
 
             # --- AndroidManifest.xml checks & parity extraction ---
             if name == "AndroidManifest.xml":
@@ -704,7 +751,7 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                 continue
 
             # --- Screen Inventory (Compose / Android Views / SwiftUI / UIKit) ---
-            if not is_test and ("components" in active or "ui-ux" in active or "product" in active):
+            if not is_test and ("components" in active or "ui-ux" in active or "product" in active or "states-lists" in active):
                 _collect_screen_inventory(text, rel_disp, ext, role, screen_inventory)
 
             # --- Line-by-line scanners for Kotlin / Java / Swift ---
@@ -796,6 +843,29 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                             if m_act:
                                 agg["actual_decls"].add((role, m_act.group(1)))
 
+                    if "database" in active and not is_test:
+                        if "fallbackToDestructiveMigration" in ln:
+                            add_finding("db_destructive_migration", "database", "P0", rel_disp, idx, ln, "Replace fallbackToDestructiveMigration() with explicit tested Room Migration(from, to)", role)
+                        if "allowMainThreadQueries" in ln:
+                            add_finding("db_room_main_thread_queries", "database", "P0", rel_disp, idx, ln, "Remove allowMainThreadQueries() in production; run DB queries on Dispatchers.IO/suspend", role)
+                        if re.search(r"exportSchema\s*=\s*false", ln):
+                            add_finding("db_export_schema_false", "database", "P1", rel_disp, idx, ln, "Set exportSchema = true in @Database so schema JSONs are tracked and migration-tested", role)
+                        if "@Entity" in ln:
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 14)])
+                            m_tbl = re.search(r'tableName\s*=\s*"([^"]+)"', blk)
+                            m_cls = re.search(r"\bclass\s+([A-Z]\w*)", blk)
+                            tname = m_tbl.group(1) if m_tbl else (m_cls.group(1) if m_cls else Path(rel_disp).stem)
+                            agg["db_tables"].append({"name": tname, "kind": "Room @Entity", "file": rel_disp, "line": idx})
+                            if "foreignKeys" in blk and "indices" not in blk:
+                                add_finding("db_foreign_key_unindexed", "database", "P1", rel_disp, idx, ln, f"Add `indices = [Index(...)]` on Room @Entity `{tname}` for every foreign key column", role)
+                        if re.search(r"\bobject\s+\w+\s*:\s*Migration\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)|\bMigration\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", ln):
+                            agg["db_migrations"].append({"kind": "Room Migration", "file": rel_disp, "line": idx, "snippet": ln.strip()[:80]})
+                        if "@Entity" in text:
+                            if re.search(r"\b(?:val|var)\s+\w*(?:price|amount|balance|cost|fee|total|salary)\w*\s*:\s*(?:Float|Double)\b", ln, re.I):
+                                add_finding("db_float_money_column", "database", "P1", rel_disp, idx, ln, "Store monetary DB columns as Long minor units (cents/rials) or fixed-scale String, never Float/Double", role)
+                            if re.search(r"\b(?:val|var)\s+\w*(?:image|photo|avatar|video|pdf|thumbnail)\w*\s*:\s*ByteArray\b", ln, re.I):
+                                add_finding("db_blob_media_column", "database", "P2", rel_disp, idx, ln, "Store large media files on disk and persist file path/URI in DB instead of BLOB ByteArray", role)
+
                     if "security-store" in active and not is_test:
                         if re.search(r"getSharedPreferences|PreferenceManager\.getDefaultSharedPreferences", ln):
                             ctx = "\n".join(lines[max(0, idx - 2):min(len(lines), idx + 5)])
@@ -809,6 +879,40 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                             ctx_prev = "\n".join(lines[max(0, idx - 8):idx])
                             if "LazyColumn" in ctx_prev or "LazyRow" in ctx_prev or "LazyVerticalGrid" in ctx_prev:
                                 add_finding("compose_lazy_no_key", "performance", "P2", rel_disp, idx, ln, "Supply stable key = { it.id } in Lazy lists to prevent state/animation bugs & recomposition", role)
+
+                    if "states-lists" in active and not is_test and not in_preview:
+                        if re.search(r"\bitems\s*\([^)]*\)\s*\{", ln) and "contentType" not in ln:
+                            ctx_prev = "\n".join(lines[max(0, idx - 8):idx])
+                            if "LazyColumn" in ctx_prev or "LazyRow" in ctx_prev or "LazyVerticalGrid" in ctx_prev:
+                                add_finding("list_missing_content_type", "states-lists", "P2", rel_disp, idx, ln, "Provide contentType = { ... } in LazyColumn/LazyRow items for optimal composition reuse", role)
+                        if "collectAsLazyPagingItems" in ln or "LazyPagingItems" in ln:
+                            if "LoadState.Error" not in text or "loadState.append" not in text:
+                                add_finding("paging_incomplete_load_state", "states-lists", "P1", rel_disp, idx, ln, "Handle refresh + append LoadState.Loading and LoadState.Error with inline footer Retry", role)
+                        if re.search(r"\b(?:AsyncImage|SubcomposeAsyncImage|KamelImage)\s*\(", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 6)])
+                            if not re.search(r"\b(?:placeholder|error|loading|onLoading|onError|onFailure)\s*=", blk):
+                                add_finding("image_missing_placeholder_error", "states-lists", "P2", rel_disp, idx, ln, "Add shimmer/placeholder & error fallback (plus target downsampling) on async images", role)
+
+                    if "motion" in active and not is_test and not in_preview:
+                        if "rememberInfiniteTransition" in ln:
+                            agg["motion_inventory"].append({"kind": "InfiniteTransition", "file": rel_disp, "line": idx, "platform": role})
+                            ctx_win = "\n".join(lines[max(0, idx - 6):min(len(lines), idx + 12)])
+                            if not re.search(r"isVisible|active|STARTED|Lifecycle|reduceMotion|drawWithCache", ctx_win, re.I):
+                                add_finding("motion_infinite_transition_leak", "motion", "P1", rel_disp, idx, ln, "Gate rememberInfiniteTransition() on lifecycle/visibility & drawWithCache to prevent 60/120Hz Skiko iOS battery drain", role)
+                        if re.search(r"\.offset\s*\(\s*(?:x|y)\s*=", ln) and re.search(r"anim|progress|offset|scroll|shimmer|transition", ln, re.I):
+                            add_finding("motion_offset_recomposition", "motion", "P1", rel_disp, idx, ln, "Use lambda Modifier.offset { IntOffset(...) } to defer animation reads from Composition to Layout phase", role)
+                        if re.search(r"\.(?:alpha|scale|rotate)\s*\([^)]*(?:anim|progress|shimmer|transition)", ln, re.I):
+                            add_finding("motion_alpha_scale_recomposition", "motion", "P2", rel_disp, idx, ln, "Use Modifier.graphicsLayer { alpha/scale/rotationZ = ... } to defer animation to Draw phase", role)
+                        if "Brush.linearGradient" in ln and re.search(r"shimmer|skeleton|anim|transition|translate", text, re.I):
+                            ctx_win = "\n".join(lines[max(0, idx - 8):min(len(lines), idx + 4)])
+                            if "drawWithCache" not in ctx_win and "remember(" not in ctx_win:
+                                add_finding("motion_shimmer_brush_alloc", "motion", "P2", rel_disp, idx, ln, "Cache shimmer Brush.linearGradient via Modifier.drawWithCache to avoid per-frame allocations", role)
+                        if re.search(r"SlideDirection\.(?:Left|Right)\b", ln):
+                            add_finding("motion_rtl_physical_slide", "motion", "P1" if rtl_active else "P2", rel_disp, idx, ln, "Use SlideDirection.Start / SlideDirection.End so page transitions mirror correctly in Persian/RTL", role)
+                        if re.search(r"slide(?:In|Out)Horizontally\s*\(", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 5)])
+                            if rtl_active and "LayoutDirection" not in blk and "isRtl" not in blk and "Start" not in blk and "End" not in blk:
+                                add_finding("motion_rtl_physical_slide", "motion", "P1", rel_disp, idx, ln, "Make slideInHorizontally/slideOutHorizontally RTL-aware via LocalLayoutDirection", role)
 
                     if "ui-ux" in active and not is_test and not in_preview:
                         if not is_theme_file and re.search(r"\bColor\s*\(\s*0x[0-9A-Fa-f]{6,8}\s*\)", ln):
@@ -866,6 +970,21 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                             if m_ios_imp:
                                 add_finding("swift_android_unguarded_ios_api", "engineering", "P1", rel_disp, idx, ln, f"Guard iOS-only `import {m_ios_imp.group(1)}` with `#if os(iOS)` or `#if !SKIP` for Android target compatibility", "swift_shared")
 
+                    if "database" in active and not is_test:
+                        if "@Model" in ln:
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 6)])
+                            m_cls = re.search(r"\bclass\s+([A-Z]\w*)", blk)
+                            agg["db_tables"].append({"name": m_cls.group(1) if m_cls else Path(rel_disp).stem, "kind": "SwiftData @Model", "file": rel_disp, "line": idx})
+                        if re.search(r"VersionedSchema|SchemaMigrationPlan|registerMigration\s*\(", ln):
+                            agg["db_migrations"].append({"kind": "iOS Migration/Schema", "file": rel_disp, "line": idx, "snippet": ln.strip()[:80]})
+                        if re.search(r"destroyPersistentStore|removeItem\(.*(?:\.sqlite|\.store|\.db)", ln, re.I):
+                            add_finding("db_destructive_migration", "database", "P0", rel_disp, idx, ln, "Avoid wiping local SQLite/CoreData/SwiftData store on migration failure; write an explicit migration stage", role)
+                        if "@Model" in text:
+                            if re.search(r"\bvar\s+\w*(?:price|amount|balance|cost|fee|total|salary)\w*\s*:\s*(?:Float|Double)\b", ln, re.I):
+                                add_finding("db_float_money_column", "database", "P1", rel_disp, idx, ln, "Use Decimal or Int64 minor units instead of Float/Double for monetary SwiftData/CoreData columns", role)
+                            if re.search(r"\bvar\s+\w*(?:image|photo|avatar|video|pdf|thumbnail)\w*\s*:\s*Data\b", ln, re.I) and "@Attribute(.externalStorage)" not in "\n".join(lines[max(0, idx - 3):idx]):
+                                add_finding("db_blob_media_column", "database", "P2", rel_disp, idx, ln, "Annotate large SwiftData binary fields with `@Attribute(.externalStorage)` or store file paths on disk", role)
+
                     if "security-store" in active and not is_test:
                         if "UserDefaults" in ln and re.search(r"token|secret|password|auth|session|jwt|pin", ln, re.I):
                             add_finding("ios_userdefaults_secret", "security-store", "P0", rel_disp, idx, ln, "Store sensitive tokens/credentials in Keychain, never UserDefaults", role)
@@ -875,6 +994,27 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                             add_finding("swiftui_unstable_foreach_id", "performance", "P2", rel_disp, idx, ln, "Use stable Identifiable model IDs in ForEach instead of .indices or inline UUID()", role)
                         if in_swift_body and re.search(r"\b(?:DateFormatter|NumberFormatter|ISO8601DateFormatter)\s*\(\)", ln):
                             add_finding("swiftui_formatter_in_body", "performance", "P2", rel_disp, idx, ln, "Cache Formatter instances outside SwiftUI `var body` (or use FormatStyle) to avoid frame drops", role)
+
+                    if "states-lists" in active and not is_test and not in_preview:
+                        if re.search(r"\b(?:AsyncImage|KFImage|LazyImage)\s*\(", ln):
+                            blk = "\n".join(lines[idx - 1:min(len(lines), idx + 8)])
+                            if not re.search(r"placeholder|failure|error|Shimmer|ProgressView|EmptyView", blk, re.I):
+                                add_finding("image_missing_placeholder_error", "states-lists", "P2", rel_disp, idx, ln, "Supply placeholder & error fallback views on AsyncImage/KFImage to prevent layout shift", role)
+
+                    if "motion" in active and not is_test and not in_preview:
+                        if re.search(r"\.animation\s*\([^)]+\)", ln) and "value:" not in ln:
+                            add_finding("swiftui_deprecated_implicit_animation", "motion", "P1", rel_disp, idx, ln, "Pass explicit `value:` to `.animation(..., value:)` or use `withAnimation` to prevent unpredictable layout glitches", role)
+                        if ".repeatForever(" in ln:
+                            agg["motion_inventory"].append({"kind": "repeatForever", "file": rel_disp, "line": idx, "platform": role})
+                            ctx_win = "\n".join(lines[max(0, idx - 8):min(len(lines), idx + 8)])
+                            if not re.search(r"scenePhase|reduceMotion|onDisappear|isActive", ctx_win, re.I):
+                                add_finding("swiftui_repeat_forever_leak", "motion", "P1", rel_disp, idx, ln, "Pause `.repeatForever` animations when backgrounded (`scenePhase`) and honor `accessibilityReduceMotion`", role)
+                        if re.search(r"\.(?:blur|shadow)\s*\(", ln):
+                            ctx_prev = "\n".join(lines[max(0, idx - 15):idx])
+                            if re.search(r"\b(?:List|LazyVStack|LazyHStack|ForEach)\b", ctx_prev) and "drawingGroup" not in text:
+                                add_finding("swiftui_blur_shadow_in_list", "motion", "P2", rel_disp, idx, ln, "Avoid per-cell dynamic `.blur`/`.shadow` in scrolling lists (or flatten with `.drawingGroup()`) for 120Hz ProMotion smoothness", role)
+                        if re.search(r"AnyTransition\.move\s*\(\s*edge:\s*\.(?:leading|trailing)\s*\)", ln):
+                            agg["motion_inventory"].append({"kind": "AnyTransition.move", "file": rel_disp, "line": idx, "platform": role})
 
                     if "ui-ux" in active and not is_test and not in_preview:
                         if not is_theme_file and re.search(r"\b(?:Color|UIColor)\s*\(\s*(?:red:|#?0x)", ln):
@@ -950,12 +1090,34 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
     if "marketing" in active and not agg["has_review_prompt"]:
         add_finding("review_prompt_not_found", "marketing", "P3", "Project-wide", 0, "No native In-App Review API (SKStoreReviewController / ReviewManager) detected", "Trigger native in-app review prompt only after positive Peak-End moments", "shared")
 
-    # Screen state coverage check
-    if "components" in active:
+    # Screen & Sheet state coverage checks (`components` and deep `states-lists`)
+    if "components" in active or "states-lists" in active:
+        target_mod = "states-lists" if "states-lists" in active else "components"
         for sc in screen_inventory:
             if sc["hasLoading"] and (not sc["hasEmpty"] or not sc["hasError"]):
                 missing = [k for k, ok in (("Empty", sc["hasEmpty"]), ("Error", sc["hasError"])) if not ok]
-                add_finding("screen_incomplete_states", "components", "P2", sc["file"], sc["line"], f"{sc['name']} handles Loading but appears missing {'/'.join(missing)} state", "Ensure every async screen handles Loading (Skeleton), Empty (with CTA), and Retryable Error states", sc["platform"])
+                add_finding("screen_incomplete_states", target_mod, "P2", sc["file"], sc["line"], f"{sc['name']} handles Loading but appears missing {'/'.join(missing)} state", "Ensure every async screen/sheet handles Loading (Shimmer), Empty (with CTA), and Retryable Error states", sc["platform"])
+            if "states-lists" in active:
+                if sc["hasLoading"] and not sc["hasShimmer"] and sc["hasListPaging"]:
+                    add_finding("screen_missing_shimmer", "states-lists", "P2", sc["file"], sc["line"], f"{sc['name']} uses spinner Loading on a list screen without Shimmer/Skeleton", "Replace raw loading spinner with a geometry-matched Shimmer/Skeleton placeholder", sc["platform"])
+                if sc["hasError"] and not sc["hasRetry"]:
+                    add_finding("screen_error_missing_retry", "states-lists", "P2", sc["file"], sc["line"], f"{sc['name']} shows Error state without an obvious Retry CTA", "Provide a debounced one-tap Retry action on error states", sc["platform"])
+                if sc["hasListPaging"] and not sc["hasPullToRefresh"]:
+                    add_finding("screen_missing_pull_to_refresh", "states-lists", "P3", sc["file"], sc["line"], f"{sc['name']} renders a list/feed without Pull-to-Refresh (`PullToRefreshBox` / `.refreshable`)", "Add native pull-to-refresh on feed/list screens where data can go stale", sc["platform"])
+
+    # Project-level Database checks (`database`)
+    if "database" in active:
+        if agg["has_swiftdata_model"] and not agg["has_swiftdata_versioned_schema"]:
+            add_finding("db_swiftdata_unversioned_model", "database", "P2", "SwiftData models", 0, "SwiftData @Model entities found without VersionedSchema / SchemaMigrationPlan", "Adopt VersionedSchema + SchemaMigrationPlan before shipping schema changes to production", "ios")
+        if agg["has_sqldelight"] and not agg["has_sqldelight_verify"]:
+            add_finding("db_sqldelight_missing_verify", "database", "P2", "build.gradle", 0, "SQLDelight detected without `verifyMigrations = true`", "Enable `verifyMigrations.set(true)` in SQLDelight Gradle config to catch broken .sqm upgrades at build time", "shared")
+
+    # Project-level Motion checks (`motion`)
+    if "motion" in active:
+        if agg["has_animations"] and not agg["has_reduce_motion"]:
+            add_finding("motion_missing_reduce_motion", "motion", "P1", "Project-wide", 0, "Animations/shimmers detected without Reduce Motion accessibility handling", "Honor `accessibilityReduceMotion` (iOS) and `ANIMATOR_DURATION_SCALE` / `LocalMotionDurationScale` (Android/CMP)", "shared")
+        if "android" in topo["targetPlatforms"] and not agg["has_predictive_back"]:
+            add_finding("motion_missing_predictive_back", "motion", "P2", "AndroidManifest.xml", 0, 'Android target lacks `android:enableOnBackInvokedCallback="true"` for Predictive Back', "Opt into Predictive Back in AndroidManifest.xml and verify gesture transitions", "android")
 
     # --- Cross-Platform Parity Analysis ---
     parity_report = None
@@ -969,11 +1131,35 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
     return {
         "findings": findings,
         "screenInventory": screen_inventory,
+        "motionInventory": agg["motion_inventory"],
+        "dbInventory": {"tables": agg["db_tables"], "migrations": agg["db_migrations"]},
         "parity": parity_report,
         "analyticsSummary": {k: sorted(v.keys()) for k, v in analytics_events.items()},
         "rtlActive": rtl_active,
         "persianActive": persian_active,
     }
+
+
+def _scan_sql_schema_file(text, rel_disp, ext, role, add_finding, agg):
+    lines = text.splitlines()
+    if ext == ".sqm":
+        agg["db_migrations"].append({"kind": "SQLDelight .sqm", "file": rel_disp, "line": 1, "snippet": Path(rel_disp).name})
+    has_index_stmt = bool(re.search(r"CREATE\s+(?:UNIQUE\s+)?INDEX", text, re.I))
+    for idx, raw_line in enumerate(lines, 1):
+        ln = raw_line.strip()
+        if not ln or ln.startswith("--"):
+            continue
+        m_ct = re.search(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"']?(\w+)[`\"']?", ln, re.I)
+        if m_ct:
+            agg["db_tables"].append({"name": m_ct.group(1), "kind": f"SQL ({ext})", "file": rel_disp, "line": idx})
+        if re.search(r"ALTER\s+TABLE\s+\S+\s+ADD\s+(?:COLUMN\s+)?\S+.*\bNOT\s+NULL\b", ln, re.I) and not re.search(r"\bDEFAULT\b", ln, re.I):
+            add_finding("db_alter_not_null_no_default", "database", "P0", rel_disp, idx, ln, "SQLite ALTER TABLE ADD COLUMN NOT NULL requires an explicit DEFAULT value or existing users will crash", role)
+        if re.search(r"\b(?:FOREIGN\s+KEY|REFERENCES)\b", ln, re.I) and not has_index_stmt:
+            add_finding("db_foreign_key_unindexed", "database", "P1", rel_disp, idx, ln, "Add explicit `CREATE INDEX` on foreign-key column to avoid full table scans on joins/cascades", role)
+        if re.search(r"\b\w*(?:price|amount|balance|cost|fee|total|salary)\w*\s+(?:REAL|FLOAT|DOUBLE)\b", ln, re.I):
+            add_finding("db_float_money_column", "database", "P1", rel_disp, idx, ln, "Store money columns as INTEGER minor units or TEXT fixed-decimal instead of REAL/FLOAT/DOUBLE", role)
+        if re.search(r"\b\w*(?:image|photo|avatar|video|pdf|thumbnail)\w*\s+BLOB\b", ln, re.I):
+            add_finding("db_blob_media_column", "database", "P2", rel_disp, idx, ln, "Avoid storing large media BLOBs in SQLite tables; persist file path and clean up on delete", role)
 
 
 def _scan_android_manifest(text, rel_disp, active, add_finding, deeplinks, permissions):
@@ -1115,13 +1301,18 @@ def _extract_ios_xcstrings(text, l10n_keys):
 def _collect_screen_inventory(text, rel_disp, ext, role, inventory):
     patterns = []
     if ext == ".kt":
-        patterns = [re.compile(r"\bfun\s+([A-Z]\w*(?:Screen|Page|Sheet|Dialog))\s*\("), re.compile(r"\bclass\s+([A-Z]\w*(?:Activity|Fragment))\b")]
+        patterns = [re.compile(r"\bfun\s+([A-Z]\w*(?:Screen|Page|Sheet|Dialog|BottomSheet))\s*\("), re.compile(r"\bclass\s+([A-Z]\w*(?:Activity|Fragment))\b")]
     elif ext == ".swift":
-        patterns = [re.compile(r"\bstruct\s+([A-Z]\w*(?:Screen|View|Sheet))\s*:\s*View\b"), re.compile(r"\bclass\s+([A-Z]\w*ViewController)\b")]
+        patterns = [re.compile(r"\bstruct\s+([A-Z]\w*(?:Screen|View|Sheet|Modal))\s*:\s*View\b"), re.compile(r"\bclass\s+([A-Z]\w*ViewController)\b")]
     lines = text.splitlines()
-    has_loading = bool(re.search(r"isLoading|Loading|Shimmer|Skeleton|ProgressView|CircularProgressIndicator", text))
-    has_empty = bool(re.search(r"isEmpty|EmptyState|ContentUnavailableView|empty_state|NoResults", text))
-    has_error = bool(re.search(r"ErrorState|errorMessage|Retry|onRetry|retry|isError|\.failure\(", text))
+    has_loading = bool(re.search(r"isLoading|Loading|Shimmer|Skeleton|ProgressView|CircularProgressIndicator|LinearProgressIndicator", text))
+    has_shimmer = bool(re.search(r"Shimmer|Skeleton|Placeholder|redacted\(reason:\s*\.placeholder\)", text, re.I))
+    has_empty = bool(re.search(r"isEmpty|EmptyState|ContentUnavailableView|empty_state|NoResults|noItems", text, re.I))
+    has_error = bool(re.search(r"ErrorState|errorMessage|isError|LoadState\.Error|\.failure\(|onError", text))
+    has_offline = bool(re.search(r"isOffline|Offline|NoInternet|Connectivity|NetworkUnavailable|isConnected", text, re.I))
+    has_ptr = bool(re.search(r"PullToRefresh|pullRefresh|SwipeRefresh|\.refreshable\b|UIRefreshControl|onRefresh", text))
+    has_retry = bool(re.search(r"Retry|onRetry|retry\(|tryAgain|تلاش مجدد", text, re.I))
+    has_list_paging = bool(re.search(r"LazyColumn|LazyRow|LazyVerticalGrid|LazyPagingItems|LazyVStack|List\s*\{|UITableView|UICollectionView", text))
     has_preview = "@Preview" in text or "#Preview" in text or "PreviewProvider" in text
     seen = set()
     for idx, ln in enumerate(lines, 1):
@@ -1138,8 +1329,13 @@ def _collect_screen_inventory(text, rel_disp, ext, role, inventory):
                     "line": idx,
                     "platform": role,
                     "hasLoading": has_loading,
+                    "hasShimmer": has_shimmer,
                     "hasEmpty": has_empty,
                     "hasError": has_error,
+                    "hasOffline": has_offline,
+                    "hasPullToRefresh": has_ptr,
+                    "hasRetry": has_retry,
+                    "hasListPaging": has_list_paging,
                     "hasPreview": has_preview,
                 })
 
@@ -1508,7 +1704,7 @@ def compute_static_score(active_modules, findings):
     raw = {}
     blockers, majors, minors, nits = [], [], [], []
     # Only static-auditable modules get a static score; purely visual/human ones stay N/A unless findings exist
-    static_capable = {"engineering", "security-store", "performance", "ui-ux", "components", "icons", "marketing", "a11y-rtl", "chaos", "parity"}
+    static_capable = {"engineering", "security-store", "performance", "ui-ux", "components", "icons", "marketing", "a11y-rtl", "chaos", "states-lists", "motion", "database", "parity"}
     f_mods = {f["module"] for f in findings if not f["isTest"]}
     for m in MODULE_ORDER:
         if m not in active_modules:
@@ -1624,18 +1820,35 @@ def render_terminal_report(data, st):
         if len(f_list) > 25:
             print(card_line(st.dim(f"... +{len(f_list) - 25} more findings (use --format json or --format markdown for full output)"), st))
 
-    # Screen State Inventory
+    # Screen & Sheet State Inventory
     if data["screenInventory"]:
         inc = [s for s in data["screenInventory"] if s["hasLoading"] and (not s["hasEmpty"] or not s["hasError"])]
-        print(card_sec(f"Screen State Inventory ({len(data['screenInventory'])} screens · {len(inc)} incomplete)", st, width=w))
-        for s in data["screenInventory"][:12]:
+        print(card_sec(f"Screen & Sheet State Inventory ({len(data['screenInventory'])} total · {len(inc)} incomplete)", st, width=w))
+        for s in data["screenInventory"][:16]:
             ld = st.green("L") if s["hasLoading"] else st.gray("·")
+            sh = st.cyan("S") if s.get("hasShimmer") else st.gray("·")
             em = st.green("E") if s["hasEmpty"] else st.yellow("·")
             er = st.green("R") if s["hasError"] else st.yellow("·")
+            of = st.green("O") if s.get("hasOffline") else st.gray("·")
+            pf = st.green("F") if s.get("hasPullToRefresh") else st.gray("·")
+            rt = st.green("T") if s.get("hasRetry") else st.gray("·")
             pv = st.cyan("P") if s["hasPreview"] else st.gray("·")
-            sname = f"{s['name']:28s}"
-            print(card_line(f"[{ld}{em}{er}{pv}] {st.white(sname)} {st.dim(s['file'] + ':' + str(s['line']))}", st))
-        print(card_line(st.dim("Legend: L=Loading · E=Empty · R=Error/Retry · P=Preview"), st))
+            sname = f"{s['name']:24s}"
+            print(card_line(f"[{ld}{sh}{em}{er}{of}{pf}{rt}{pv}] {st.white(sname)} {st.dim(s['file'] + ':' + str(s['line']))}", st))
+        if len(data["screenInventory"]) > 16:
+            print(card_line(st.dim(f"... +{len(data['screenInventory']) - 16} more screens (use --format markdown or --json for complete table)"), st))
+        print(card_line(st.dim("Legend: L=Load · S=Shimmer · E=Empty · R=Error · O=Offline · F=PTR · T=Retry · P=Preview"), st))
+
+    # Database Tables & Migrations Inventory
+    db_inv = data.get("dbInventory") or {}
+    if db_inv.get("tables") or db_inv.get("migrations"):
+        print(card_sec(f"Database Inventory ({len(db_inv.get('tables', []))} tables · {len(db_inv.get('migrations', []))} migrations)", st, width=w))
+        for t in db_inv.get("tables", [])[:12]:
+            tkind = f"[{t['kind']:16s}]"
+            tname = f"{t['name']:24s}"
+            print(card_line(f"{st.cyan(tkind)} {st.white(tname)} {st.dim(t['file'] + ':' + str(t['line']))}", st))
+        for mg in db_inv.get("migrations", [])[:8]:
+            print(card_line(f"{st.green('[Migration       ]')} {st.white(mg['kind'])}  {st.dim(mg['file'] + ':' + str(mg['line']))}", st))
 
     # Parity Summary
     if data.get("parity"):
@@ -1738,6 +1951,28 @@ def render_markdown_report(data):
         for f in data["findings"]:
             loc = f"{f['file']}:{f['line']}" if f["line"] else f["file"]
             out.append(f"- **[{f['severity']} · {f['module']} · `{f['rule']}`]** `{loc}` — `{f['snippet']}`  \n  *Fix:* {f['fix']}")
+    if data.get("screenInventory"):
+        out += [
+            "",
+            f"## Screen & Sheet State Matrix ({len(data['screenInventory'])} screens/sheets)",
+            "| Screen / Sheet | File | Load | Shimmer | Empty | Error | Offline | PTR | Retry | Preview |",
+            "| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ]
+        yn = lambda b: "✓" if b else "—"
+        for s in data["screenInventory"]:
+            out.append(
+                f"| `{s['name']}` | `{s['file']}:{s['line']}` | {yn(s['hasLoading'])} | {yn(s.get('hasShimmer'))} | {yn(s['hasEmpty'])} | {yn(s['hasError'])} | {yn(s.get('hasOffline'))} | {yn(s.get('hasPullToRefresh'))} | {yn(s.get('hasRetry'))} | {yn(s['hasPreview'])} |"
+            )
+    db_inv = data.get("dbInventory") or {}
+    if db_inv.get("tables") or db_inv.get("migrations"):
+        out += [
+            "",
+            f"## Database Tables & Migrations ({len(db_inv.get('tables', []))} tables · {len(db_inv.get('migrations', []))} migrations)",
+        ]
+        for t in db_inv.get("tables", []):
+            out.append(f"- **Table `{t['name']}`** ({t['kind']}) — `{t['file']}:{t['line']}`")
+        for mg in db_inv.get("migrations", []):
+            out.append(f"- **Migration** ({mg['kind']}) — `{mg['file']}:{mg['line']}`")
     if data.get("parity"):
         par = data["parity"]
         out += [
@@ -1889,6 +2124,8 @@ def main():
         "findingsCount": len(scan["findings"]),
         "findings": scan["findings"],
         "screenInventory": scan["screenInventory"],
+        "motionInventory": scan["motionInventory"],
+        "dbInventory": scan["dbInventory"],
         "parity": scan["parity"],
         "screenshots": screenshots,
         "externalReports": external,
