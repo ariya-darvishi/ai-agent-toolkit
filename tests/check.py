@@ -194,6 +194,50 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     plan("done","billing-v2","1","1")
     assert "**Done:** 1/6" in (project/"plans/02-billing-v2/progress.md").read_text()
     plan("done","billing-v2","1","1","--undo")
+    # Repo-suffixed phase filenames (phase-XX-<repo>.md) resolve by number, zero-padded number, prefix, and exact name
+    v2_dir=project/"plans/02-billing-v2"
+    (v2_dir/"todos/phase-01.md").rename(v2_dir/"todos/phase-01-backend.md")
+    (v2_dir/"todos/phase-02.md").rename(v2_dir/"todos/phase-02-mobile.md")
+    for doc_p in (v2_dir/"plan.md", v2_dir/"progress.md"):
+        doc_p.write_text(doc_p.read_text().replace("phase-01.md","phase-01-backend.md").replace("phase-02.md","phase-02-mobile.md"))
+    plan("done","billing-v2","1","1")
+    assert "Phase 01 (`todos/phase-01-backend.md`)" in (v2_dir/"progress.md").read_text()
+    plan("done","billing-v2","01","1","--undo")
+    plan("done","billing-v2","phase-01","1")
+    plan("done","billing-v2","phase-01-backend.md","1","--undo")
+    plan("done","billing-v2","02","1")
+    plan("done","billing-v2","2","1","--undo")
+    assert "phase-01-backend.md  [" in plan("status","billing-v2","--no-color")
+    # 1-phase-1-repo enforcement & optional --phase-naming (short default vs full project name vs none)
+    assert tool("phased-plan","--version").strip()=="phased-plan 1.1.0"
+    plan("init","multi-bad","--repo","acme-backend + acme-web",fail=True)
+    plan("init","multi-both","--repo","acme-backend","--phase-repos","acme-backend,acme-web",fail=True)
+    plan("init","multi-mismatch","--phases","3","--phase-repos","acme-backend,acme-web",fail=True)
+    plan("init","short-default","--phase-repos","acme-backend,acme-web,/tmp/acme-mobile")
+    s_dir=project/"plans/03-short-default"
+    assert (s_dir/"todos/phase-01-backend.md").is_file()
+    assert (s_dir/"todos/phase-02-web.md").is_file()
+    assert (s_dir/"todos/phase-03-mobile.md").is_file()
+    assert "Phase 01 (`todos/phase-01-backend.md`)" in (s_dir/"progress.md").read_text()
+    plan("done","03-short-default","3","1")
+    plan("done","03-short-default","03","1","--undo")
+    plan("init","full-names","--phase-repos","acme-backend,acme-mobile","--phase-naming","full")
+    f_dir=project/"plans/04-full-names"
+    assert (f_dir/"todos/phase-01-acme-backend.md").is_file()
+    assert (f_dir/"todos/phase-02-acme-mobile.md").is_file()
+    plan("init","plain-names","--phase-repos","acme-backend,acme-web","--phase-naming","none")
+    p_dir=project/"plans/05-plain-names"
+    assert (p_dir/"todos/phase-01.md").is_file() and (p_dir/"todos/phase-02.md").is_file()
+    # check rejects multi-repo Target Repository in a single phase, while allowing single-repo notes
+    bad_phase=p_dir/"todos/phase-01.md"
+    orig_bad=bad_phase.read_text()
+    bad_phase.write_text(orig_bad.replace("- **Target Repository:** `acme-backend`","- **Target Repository:** `acme-backend` — auth & billing"))
+    assert "REVIEW" in plan("check","05-plain-names")
+    bad_phase.write_text(orig_bad.replace("- **Target Repository:** `acme-backend`","- **Target Repository:** `acme-backend` & `acme-web`"))
+    plan("check","05-plain-names",fail=True)
+    bad_phase.write_text(orig_bad)
+    for extra in (s_dir, f_dir, p_dir):
+        shutil.rmtree(extra)
     saved=progress.read_text()
     progress.write_text(saved.replace("**Done:**","Done:"))
     old=todo.read_bytes()

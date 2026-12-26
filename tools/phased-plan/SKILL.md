@@ -32,9 +32,14 @@ Never pack >20 files into one phase. Slice 50–100+ file mobile or multi-layer 
 3. **Feature State, Screen & Navigation:** `UiState`, ViewModel, screen, navigation wiring, VM tests — write **default locale (`en`) ONLY** while labels evolve. If >15 files, split by screen/sub-flow (e.g. Browse vs. Detail/Action).
 4. **Mechanical Bulk / i18n & Parity:** isolate repetitive high-file-count edits (>4 locale XML/JSON files, bulk schemas, RTL/Dark previews, architecture/Konsist checks, iOS compile) in their own dedicated final phase so they never bloat logic sessions.
 
-### `todos/phase-01.md`, `phase-02.md`, ... (aim for ~45–60 lines each)
+### `todos/phase-01-<role>.md`, `phase-02-<role>.md`, ... (aim for ~45–60 lines each)
+- **Strict `1 Phase = 1 Project/Repository` Rule:** Every phase MUST target **exactly one** repository/project. Never combine two or more repositories in one phase TODO — split cross-repo work into separate ordered or parallel single-repo phases (e.g., `backend` -> `mcp` -> `crm` / `web` -> `mobile`). Both `phased-plan init` and `phased-plan check` enforce this rule.
+- **Phase Filename Suffix (Optional, Short Role Default):**
+  - **Default (`--phase-naming short`):** append the short layer/role name (`backend`, `web`, `mobile`, `crm`, `mcp`, `plans`, etc.) so filenames stay compact in IDE sidebars and `phased-plan status` — e.g., `todos/phase-01-backend.md`, `phase-02-web.md`, `phase-03-mobile.md`.
+  - **Full project/repo name (`--phase-naming full`, when the user prefers project-qualified names):** e.g., `todos/phase-01-acme-backend.md`, `phase-02-acme-mobile.md`.
+  - **Plain numbering (`--phase-naming none`, optional or when no repo is set):** `todos/phase-01.md`, `phase-02.md`.
 Create a self-contained file for every phase:
-1. Target repository, prerequisites, parallel group, objective, and abstract model tier (`standard` for routine implementation/UI/tests; `high` for sensitive migrations, architecture, or concurrency).
+1. Single target repository, prerequisites, parallel group, objective, and abstract model tier (`standard` for routine implementation/UI/tests; `high` for sensitive migrations, architecture, or concurrency).
 2. **Follow Pattern:** name **1 existing exemplar file** in the repo showing target conventions (style, error handling, DI, tests) so the executor does not scan 4–5 files guessing style.
 3. **Mini-Contract:** only this phase's slice of frozen contracts. Point to `../plan.md` for ambiguity or rollback; stop for clarification if they disagree.
 4. **Exact Files + Entry Anchors (8–15 target, hard cap 20):** list concrete file paths only (no vague folder globs). Annotate existing files with anchor symbols (`path/file :: symbol()`).
@@ -42,10 +47,10 @@ Create a self-contained file for every phase:
 6. **Compile & Runtime Safety Guards** (independently buildable/committable, layer boundaries, server-side math, parity, privacy, idempotency) + **Verification Commands (user-run)** with working directories.
 
 ### `progress.md` (v2 Schema Required)
-Use `## Handoff` (<= 8 nonblank rows: Current Phase, Done, Changed Files, Checks Passed, Open Issues, Next Exact Action) and `## Phase Links` (`- [ ] Phase 01: [todos/phase-01.md](todos/phase-01.md) — ...`), with execution rules at the top. Run `phased-plan check <slug>` and confirm **`STRUCTURE OK`** before presenting the plan.
+Use `## Handoff` (<= 8 nonblank rows: Current Phase, Done, Changed Files, Checks Passed, Open Issues, Next Exact Action) and `## Phase Links` (`- [ ] Phase 01: [todos/phase-01-backend.md](todos/phase-01-backend.md) — ...`), with execution rules at the top. Run `phased-plan check <slug>` and confirm **`STRUCTURE OK`** before presenting the plan.
 
 ## 3. Execution Rules After Approval (Batch-First & Quota-Safe)
-- **Pre-Flight Gate (Turn 1):** In ONE parallel batch, read `progress.md`, the current `todos/phase-XX.md`, and the `Follow Pattern` file, and run `git status --short && git rev-parse --short HEAD` (plus `git diff --stat` / `git diff --cached --stat` when resuming, and verify latest migration number or feature flag).
+- **Pre-Flight Gate (Turn 1):** In ONE parallel batch, read `progress.md`, the current `todos/phase-XX*.md`, and the `Follow Pattern` file, and run `git status --short && git rev-parse --short HEAD` (plus `git diff --stat` / `git diff --cached --stat` when resuming, and verify latest migration number or feature flag).
 - **Batch-First Discipline:** Batch independent reads (`file-outline` first on >250-line files) and batch independent file edits in parallel turns — every extra turn re-sends the full conversation context.
 - Limit implementation strictly to `Exact Files`. Ask before expanding scope. Never weaken tests.
 - Check off verified tasks with `phased-plan done <slug> <phase> <N>` (or keep `progress.md` synced cleanly).

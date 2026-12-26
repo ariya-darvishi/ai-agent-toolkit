@@ -36,22 +36,26 @@ phased-plan [common-options] [subcommand] [subcommand-options]
 Running `phased-plan` with no subcommand runs `status`.
 
 ```sh
-# 1. Scaffold a new plan
-phased-plan init billing-refund --phases 2 --repo backend --model standard \
+# 1. Scaffold a new plan (1 phase = 1 repo; short role suffix by default: phase-01-backend.md, phase-02-crm.md)
+phased-plan init billing-refund --phase-repos acme-backend,acme-crm --model standard \
   --title "Billing Refund" --goal "Allow authorized partial refunds" --non-goals "Email receipts" --overview
+
+# Optional naming styles: full project/repo name (phase-01-acme-backend.md) or plain numbers (phase-01.md)
+phased-plan init billing-refund --phase-repos acme-backend,acme-crm --phase-naming full
+phased-plan init billing-refund --phase-repos acme-backend,acme-crm --phase-naming none
 
 # 2. Dashboard, inventory & structural validation
 phased-plan                           # Visual progress dashboard (status)
 phased-plan list                      # Compact table of all plans
-phased-plan check 01-billing-refund   # STRUCTURE OK | REVIEW | ERROR (exit 1)
+phased-plan check 01-billing-refund   # STRUCTURE OK | REVIEW | ERROR (exit 1; enforces 1 phase = 1 repo)
 
 # 3. Generate & copy fresh-session prompt for the next open phase
 phased-plan next 01-billing-refund --copy
 
-# 4. Append, check off, or uncheck tasks (atomically syncs progress.md)
+# 4. Append, check off, or uncheck tasks (resolves 1, 01, phase-01, or phase-01-backend.md; atomically syncs progress.md)
 phased-plan add-task 01-billing-refund 1 "Add concurrent retry test"
 phased-plan done 01-billing-refund 1 1
-phased-plan done 01-billing-refund 1 1 --undo
+phased-plan done 01-billing-refund 01 1 --undo
 phased-plan done 01-billing-refund 1 all --confirm-all
 ```
 
@@ -76,22 +80,24 @@ phased-plan init <slug> [options]
 | Argument / Switch | Values / Default | Description |
 | --- | --- | --- |
 | `slug` | Required | Feature slug (e.g. `billing-refund` or `02-billing-refund`). Auto-numbered if unprefixed. |
-| `--phases N` | Positive integer (default: `3`) | Number of `todos/phase-XX.md` files to create. |
+| `--phases N` | Positive integer (default: `3`, or `len(--phase-repos)`) | Number of `todos/phase-XX*.md` files to create (`1–12`). |
 | `--title TITLE` | String | Human-readable plan title. |
 | `--goal GOAL` | String | Concise Goal written into `plan.md`. |
 | `--non-goals TEXT` | String | Explicit Non-Goals written into `plan.md`. |
-| `--repo REPO` | String | Primary target repository name placed in phase headers and index. |
+| `--repo REPO` | Single repo name/path | Single target repository shared by all phases (rejects multi-repo values; use `--phase-repos` for multi-repo plans). |
+| `--phase-repos LIST` | Comma-separated repo names/paths | Assigns one target repository per phase (enforces **1 phase = 1 repo**, e.g. `acme-backend,acme-web,acme-mobile`). Mutually exclusive with `--repo`. |
+| `--phase-naming MODE` | `short` (default), `full`, `none` | Optional filename suffix when a repo is given: `short` uses short role/layer names (`phase-01-backend.md`, `phase-02-web.md`, `phase-03-mobile.md`); `full` uses the full project/repo name (`phase-01-acme-backend.md`); `none` keeps plain numbering (`phase-01.md`). |
 | `--model TIER` | `standard` (default) or `high` | Default recommended model label per phase (advisory only; never changes client model). |
 | `--overview` | Flag | Append an entry to `plans/OVERVIEW.md` (creates it if absent). |
 | `--force` | Flag (reserved) | Reserved flag; existing plans are protected and never overwritten. |
 
 ### `status` / `list` / `next` / `check` / `add-task` / `done`
 
-- `phased-plan status [slug]` — Visual progress dashboard (default subcommand).
+- `phased-plan status [slug]` — Visual progress dashboard (default subcommand; auto-sizes filename column for suffixed phase names).
 - `phased-plan list` — Compact table of all plans.
 - `phased-plan next [slug] [--copy] [--raw]` — Generate (or copy) a fresh-session prompt for the next open phase.
-- `phased-plan check [slug]` — Validate structure, line budgets, and relative links (`STRUCTURE OK` | `REVIEW` | `ERROR`, exit `1` on error).
-- `phased-plan add-task <slug> <phase> "<task>" [--sync-next]` — Append a task before the trailing `progress.md` step.
+- `phased-plan check [slug]` — Validate structure, 1-phase-1-repo invariant, line budgets, and relative links (`STRUCTURE OK` | `REVIEW` | `ERROR`, exit `1` on error).
+- `phased-plan add-task <slug> <phase> "<task>" [--sync-next]` — Append a task before the trailing `progress.md` step (`<phase>` accepts `1`, `01`, `phase-01`, or `phase-01-backend.md`).
 - `phased-plan done <slug> <phase> <task> [--undo] [--confirm-all] [--sync-next]` — Check off or uncheck task(s) by 1-based number, unique substring, or `all --confirm-all`, syncing `progress.md` atomically.
 
 ## Bundled Examples (`examples/`)

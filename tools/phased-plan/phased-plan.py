@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local phased-plan helper. Uses the standard library and does not call a model."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 import argparse
 import tempfile
 from datetime import datetime
@@ -84,6 +84,51 @@ def card_end(text, st):
 
 def slugify(text):
     return re.sub(r"[^a-zA-Z0-9]+", "-", (text or "").strip().lower()).strip("-")[:48] or "feature"
+
+
+SHORT_REPO_ROLES = frozenset({
+    "backend", "frontend", "web", "mobile", "android", "ios",
+    "crm", "mcp", "api", "server", "client", "admin", "app",
+    "infra", "cdk", "devops", "plans", "docs", "cli", "sdk",
+    "worker", "shared", "core", "db", "data", "ai", "ml",
+    "ui", "design", "qa", "ops", "tools",
+})
+
+MULTI_REPO_SEP_RE = re.compile(r"[,;]|\s*[+&]\s*|\s+(?:and|/)\s+", re.IGNORECASE)
+
+
+def _is_multi_repo_value(raw_value):
+    cleaned = re.sub(r"\([^)]*\)", "", str(raw_value or ""))
+    cleaned = re.split(r"\s+[—–]\s+", cleaned, maxsplit=1)[0].strip()
+    if not cleaned:
+        return False
+    ticks = re.findall(r"`([^`]+)`", cleaned)
+    if len(ticks) > 1:
+        return True
+    if len(ticks) == 1:
+        outside = re.sub(r"`[^`]+`", "", cleaned).strip()
+        return bool(MULTI_REPO_SEP_RE.search(ticks[0]) or MULTI_REPO_SEP_RE.search(outside))
+    return bool(MULTI_REPO_SEP_RE.search(cleaned))
+
+
+def phase_repo_suffix(repo, naming_mode="short"):
+    if naming_mode == "none" or not repo:
+        return ""
+    raw = str(repo).strip().strip("`")
+    if not raw or (raw.startswith("<") and raw.endswith(">")):
+        return ""
+    base = Path(raw.replace("\\", "/").rstrip("/")).name
+    if not base:
+        return ""
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", base.lower()).strip("-")[:48]
+    if not slug:
+        return ""
+    if naming_mode == "full":
+        return slug
+    parts = slug.split("-")
+    if len(parts) >= 2 and parts[-1] in SHORT_REPO_ROLES:
+        return parts[-1]
+    return slug
 
 
 def copy_to_clipboard(text):
@@ -247,11 +292,35 @@ def cmd_init(args, plans_root, st):
         sys.exit(f"Plan directory already exists: {plan_dir} (choose a different slug)")
 
     title = args.title or re.sub(r"^\d+-", "", folder_name).replace("-", " ").title()
-    repo = args.repo or "<target-repo>"
     model = args.model
+    naming_mode = getattr(args, "phase_naming", "short")
     goal_val = args.goal or "<clear statement of what this change delivers>"
     non_goals_val = args.non_goals or "<explicit exclusions to prevent scope creep>"
-    n_phases = args.phases
+
+    if args.phase_repos:
+        if args.repo:
+            sys.exit("Use either --repo or --phase-repos, not both")
+        phase_repos = [r.strip() for r in args.phase_repos.split(",")]
+        if not phase_repos or any(not r for r in phase_repos):
+            sys.exit("Invalid --phase-repos list (expected comma-separated single repository names)")
+        for r in phase_repos:
+            if _is_multi_repo_value(r):
+                sys.exit(f"One phase = one repository. Split '{r}' into separate entries in --phase-repos")
+        n_phases = len(phase_repos) if args.phases is None else args.phases
+        if len(phase_repos) != n_phases:
+            sys.exit(f"--phase-repos count ({len(phase_repos)}) must match --phases ({n_phases})")
+    else:
+        n_phases = 3 if args.phases is None else args.phases
+        if args.repo is not None:
+            repo_clean = args.repo.strip()
+            if not repo_clean:
+                sys.exit("--repo cannot be empty")
+            if _is_multi_repo_value(repo_clean):
+                sys.exit("One phase = one repository. Pass a single --repo or use --phase-repos repo1,repo2,...")
+            phase_repos = [repo_clean] * n_phases
+        else:
+            phase_repos = ["<target-repo>"] * n_phases
+
     if not 1 <= n_phases <= 12: sys.exit("Choose 1–12 phases")
     today = datetime.now().strftime("%Y-%m-%d")
 
@@ -259,15 +328,18 @@ def cmd_init(args, plans_root, st):
 
     phase_rows = []
     todo_links = []
-    for i in range(1, n_phases + 1):
-        pfile = f"todos/phase-{i:02d}.md"
+    phase_files = []
+    for i, ph_repo in enumerate(phase_repos, 1):
+        suffix = phase_repo_suffix(ph_repo, naming_mode)
+        pfile = f"todos/phase-{i:02d}-{suffix}.md" if suffix else f"todos/phase-{i:02d}.md"
+        phase_files.append(pfile)
         prereq = "none" if i == 1 else f"Phase {i - 1:02d}"
-        phase_rows.append(f"| Phase {i:02d} | [{pfile}]({pfile}) | {prereq} | `{model}` | TBD | `{repo}` |")
+        phase_rows.append(f"| Phase {i:02d} | [{pfile}]({pfile}) | {prereq} | `{model}` | TBD | `{ph_repo}` |")
         todo_links.append(f"- [ ] Phase {i:02d}: [{pfile}]({pfile}) — pending")
 
         phase_md = f"""# Phase {i:02d} — {title} (Step {i})
 
-- **Target Repository:** `{repo}`
+- **Target Repository:** `{ph_repo}`
 - **Prerequisites:** {prereq}
 - **Recommended Model:** `{model}`
 - **Objective:** <1-2 sentences defining this phase's independently committable outcome>
@@ -291,7 +363,7 @@ def cmd_init(args, plans_root, st):
 
 ## Verification Commands
 ```bash
-# Run from {repo}
+# Run from {ph_repo}
 <targeted build/lint/test command>
 ```
 """
@@ -332,14 +404,15 @@ def cmd_init(args, plans_root, st):
 """
     (plan_dir / "plan.md").write_text(plan_md, encoding="utf-8")
 
+    first_pfile = phase_files[0]
     progress_md = f"""# Progress — {title}
 
 ## Execution Rules
-- Read `progress.md` and the current `todos/phase-XX.md` first.
+- Read `progress.md` and the current `todos/phase-XX*.md` first.
 - Restrict edits to Exact Files; keep the Handoff to eight nonblank rows. Keep pending checks explicit.
 
 ## Handoff
-- **Current Phase:** Phase 01 (`todos/phase-01.md`)
+- **Current Phase:** Phase 01 (`{first_pfile}`)
 - **Done:** Plan scaffolded (`{today}`)
 - **Changed Files:** none
 - **Checks Passed:** none (pending verification)
@@ -354,7 +427,7 @@ def cmd_init(args, plans_root, st):
     created = [
         str(plan_dir / "plan.md"),
         str(plan_dir / "progress.md"),
-        *[str(plan_dir / f"todos/phase-{i:02d}.md") for i in range(1, n_phases + 1)],
+        *[str(plan_dir / pf) for pf in phase_files],
     ]
 
     if args.overview:
@@ -371,9 +444,10 @@ def cmd_init(args, plans_root, st):
         print(json.dumps({"plan_dir": str(plan_dir), "created": created}, indent=2))
         return
 
+    repo_summary = ", ".join(dict.fromkeys(phase_repos))
     print(card_top("Phased Plan · init", st.green("🟢 SCAFFOLDED (local)"), st))
     print(card_row("Directory", st.white(str(plan_dir)), st))
-    print(card_row("Phases", f"{n_phases}  ·  default model: {st.cyan(model)}  ·  repo: {repo}", st))
+    print(card_row("Phases", f"{n_phases}  ·  default model: {st.cyan(model)}  ·  naming: {naming_mode}  ·  repo(s): {repo_summary}", st))
     print(card_sec("Created Files", st))
     for fp in created:
         print(card_line(f"{st.green('✓')} {Path(fp).relative_to(plans_root.parent) if plans_root.parent in Path(fp).parents else fp}", st))
@@ -398,15 +472,17 @@ def cmd_status(args, plans_root, st):
 
     tot_done = sum(p["done"] for p in plans)
     tot_tasks = sum(p["total"] for p in plans)
+    name_w = max(20, max((len(ph["name"]) for p in plans for ph in p["phases"]), default=20))
+    card_w = max(86, name_w + 66)
     top_badge = st.cyan(f"{len(plans)} plan(s) · {tot_done}/{tot_tasks} tasks") if plans else st.dim("0 plans")
-    print(card_top("Phased Plan · Status", top_badge, st, width=80))
+    print(card_top("Phased Plan · Status", top_badge, st, width=card_w))
     if not plans:
         print(card_end(f"No plans found under {plans_root}. Run `phased-plan init <slug>` to create one.", st))
         return
 
     for idx, p in enumerate(plans):
         if idx > 0:
-            print(card_sec(p["name"], st, width=80))
+            print(card_sec(p["name"], st, width=card_w))
         else:
             print(card_row("Plan", st.white(p["name"]) + (f"  {st.dim('(' + p['current_phase_label'] + ')')}" if p["current_phase_label"] else ""), st))
 
@@ -425,7 +501,7 @@ def cmd_status(args, plans_root, st):
                 mark = st.green("✓") if (ph["total"] > 0 and ph["todo"] == 0) else (st.yellow("▸") if ph["done"] > 0 else st.gray("○"))
                 ph_bar = render_bar(ph_pct, 8, st, "green" if ph["todo"] == 0 and ph["total"] else "yellow")
                 print(card_line(
-                    f"  {mark} {ph['name']:14s} {ph_bar} {ph['done']:2d}/{ph['total']:<2d}  "
+                    f"  {mark} {ph['name']:{name_w}s} {ph_bar} {ph['done']:2d}/{ph['total']:<2d}  "
                     f"{st.dim('[' + ph['model'] + ']')}  {ph['title'][:36]}",
                     st,
                 ))
@@ -544,6 +620,9 @@ def cmd_check(args, plans_root, st):
             body = phase["file"].read_text(encoding="utf-8")
             if phase["lines"] > 80:
                 notes.append(phase["name"] + " exceeds 80 lines")
+            repo_m = re.search(r"^\s*-\s*\*\*Target Repository:\*\*\s*(.+)$", body, re.M)
+            if repo_m and _is_multi_repo_value(repo_m.group(1)):
+                errors.append(phase["name"] + " targets multiple repositories (use 1 phase = 1 repo)")
             for title in ("Exact Files","Atomic Checklist","Verification Commands"):
                 if not re.search(r"^## "+title, body, re.M):
                     errors.append(phase["name"] + " missing " + title)
@@ -601,8 +680,23 @@ def cmd_check(args, plans_root, st):
 
 def resolve_phase_file(plan, phase_arg):
     value = str(phase_arg).strip().lower()
-    name = f"phase-{int(value):02d}" if value.isdigit() else Path(value).stem
-    matches = [ph for ph in plan["phases"] if name==ph["file"].stem.lower()]
+    if value.isdigit():
+        prefix = f"phase-{int(value):02d}"
+        matches = [
+            ph for ph in plan["phases"]
+            if ph["file"].stem.lower() == prefix or ph["file"].stem.lower().startswith(prefix + "-")
+        ]
+    else:
+        name = Path(value).stem
+        matches = [ph for ph in plan["phases"] if name == ph["file"].stem.lower()]
+        if not matches:
+            m = re.fullmatch(r"phase-(\d+)", name)
+            if m:
+                prefix = f"phase-{int(m.group(1)):02d}"
+                matches = [
+                    ph for ph in plan["phases"]
+                    if ph["file"].stem.lower() == prefix or ph["file"].stem.lower().startswith(prefix + "-")
+                ]
     if len(matches)!=1:
         sys.exit("Missing or ambiguous phase: "+value)
     return matches[0]
@@ -854,11 +948,13 @@ def main():
 
     p_init = sub.add_parser("init", parents=[common], help="Scaffold a new plans/<NN-slug>/ structure")
     p_init.add_argument("slug", help="Feature slug (e.g. billing-refund or 02-billing-refund)")
-    p_init.add_argument("--phases", type=int, default=3, help="Number of phase TODO files (default: 3)")
+    p_init.add_argument("--phases", type=int, default=None, help="Number of phase TODO files (default: 3, or len(--phase-repos))")
     p_init.add_argument("--title", help="Human-readable plan title")
     p_init.add_argument("--goal", help="Concise Goal statement written directly into plan.md")
     p_init.add_argument("--non-goals", dest="non_goals", help="Explicit Non-Goals written into plan.md")
-    p_init.add_argument("--repo", help="Primary target repository name")
+    p_init.add_argument("--repo", help="Single target repository for all phases (use --phase-repos for multi-repo plans)")
+    p_init.add_argument("--phase-repos", dest="phase_repos", help="Comma-separated single target repository per phase (enforces 1 phase = 1 repo, e.g. my-backend,my-web,my-mobile)")
+    p_init.add_argument("--phase-naming", dest="phase_naming", default="short", choices=["short", "full", "none"], help="Optional repo suffix in phase filenames: short role default (phase-01-backend.md), full project/repo name (phase-01-my-backend.md), or none (phase-01.md)")
     p_init.add_argument("--model", default="standard", choices=["standard", "high"], help="Default phase model")
     p_init.add_argument("--overview", action="store_true", help="Also append entry to plans/OVERVIEW.md")
     p_init.add_argument("--force", action="store_true", help="Reserved. Existing plans are protected.")
@@ -878,13 +974,13 @@ def main():
 
     p_add = sub.add_parser("add-task", parents=[common], help="Append a new task to a phase's Atomic Checklist")
     p_add.add_argument("slug", help="Plan slug or substring (e.g. billing)")
-    p_add.add_argument("phase", help="Phase number or filename (e.g. 1, 02, phase-02.md)")
+    p_add.add_argument("phase", help="Phase number or filename (e.g. 1, 02, phase-02.md, phase-02-backend.md)")
     p_add.add_argument("task", help="Task description text")
     p_add.add_argument("--sync-next", action="store_true", help="Also overwrite a custom Next Exact Action in progress.md")
 
     p_done = sub.add_parser("done", parents=[common], help="Check off (or --undo) a task in a phase and sync progress.md")
     p_done.add_argument("slug", help="Plan slug or substring (e.g. billing)")
-    p_done.add_argument("phase", help="Phase number or filename (e.g. 1, 02, phase-02.md)")
+    p_done.add_argument("phase", help="Phase number or filename (e.g. 1, 02, phase-02.md, phase-02-backend.md)")
     p_done.add_argument("task", help="1-based task number, 'all', or substring match")
     p_done.add_argument("--confirm-all",action="store_true")
     p_done.add_argument("--undo", action="store_true", help="Uncheck task(s) back to [ ] and recalculate checklist counts")
