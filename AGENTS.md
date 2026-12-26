@@ -11,7 +11,7 @@ Repository working agreement for coding agents and contributors (Antigravity, Cl
 
 ## Non-Negotiable Engineering Invariants
 1. **Zero external dependencies:** All custom Python CLIs MUST use Python's standard library only (never add `pip` requirements). All installer scripts MUST remain portable POSIX `sh` (`#!/bin/sh`, `set -eu`).
-2. **Offline & local-only CLIs:** Custom Python tools must never call an AI model, telemetry endpoint, or external network API. Only `install.sh` / `tools/code-review/install.sh` may download a GitHub tarball when invoked in remote `--repo` mode.
+2. **Offline & local-only by default:** Custom Python tools must never call an AI model, telemetry endpoint, or external network API by default. Only `install.sh` / `tools/code-review/install.sh` (in remote `--repo` mode) and `code-review-prep` (when explicitly opted in via `--sonar`) may issue HTTP(S) requests, and tokens must come strictly from environment variables (`SONAR_TOKEN`) — never config files or logs.
 3. **Fail-open & safe-by-default:**
    - `step-budget-hook.py` must always fail open and never crash or block an editor session.
    - `install.sh` and `tools/code-review/install.sh` must never silently overwrite existing user configs or customized skills without explicit `--force` or a new `TOKEN_GUIDE_HOME`.
@@ -20,6 +20,7 @@ Repository working agreement for coding agents and contributors (Antigravity, Cl
 4. **Strict privacy & mock-only fixtures:** Never commit personal paths, usernames, real emails, real conversation IDs, credentials, or proprietary project names. All files under `tools/*/examples/`, `tools/phased-plan/demo/`, `integrations/*/examples/`, `integrations/*/fixtures/`, `docs/`, and `tests/fixtures/` must stay 100% synthetic/mock.
 5. **Narrow discovery & token hygiene:** Search first with `rg -n -F` / `rg --files -g` and `tools/file-outline/file-outline.py` before reading targeted line slices. Batch independent reads and checks in parallel.
 6. **Keep docs & switches synced:** Any CLI switch, default threshold, or example-path change MUST update the tool's `README.md`, root `README.md`, and `docs/GUIDE.md` (verify zero broken relative links and GitHub `#anchor`s).
+7. **Versioning & releases (SemVer monorepo):** Never bump `__version__` automatically on docs-only tweaks; bump when shipping a feature/fix release (`PATCH` bugfix, `MINOR` backward-compatible feature, `MAJOR` breaking CLI/JSON change). Always update the tool's `__version__`, `CHANGELOG.md`, and `README.md` together, and create annotated release tags **on `main`** (`<tool>/vX.Y.Z` for single-tool releases, `vX.Y.Z` for umbrella suite releases).
 
 ## Verification Commands
 Run before reporting completion (all tests execute in disposable temp directories without modifying live `$HOME`):

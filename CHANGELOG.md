@@ -14,12 +14,21 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
-| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.0.0` | `code-review/v1.0.0` | `code-review-prep --version` |
+| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.1.0` | `code-review/v1.1.0` | `code-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[code-review/v1.1.0]` — 2026-12-26
+
+### Added
+- **Universal offline SARIF 2.1.0 support (`--sarif`, repeatable, + `--sarif-all`):** Ingests findings from SonarQube, Semgrep, Detekt, Ruff, ESLint, Clippy, or CodeQL locally with zero dependencies, filters to diff/target files by default, auto-routes `references/security.md` on security rules, and ships an offline demo ([`examples/sample.sarif`](tools/code-review/examples/sample.sarif), [`examples/sarif-demo.sh`](tools/code-review/examples/sarif-demo.sh)).
+- **Optional opt-in SonarQube REST API integration (`--sonar`, `--sonar-url`, `--sonar-project`, `--sonar-branch`, `--sonar-pr`, `--sonar-all`):** Pure Python stdlib `urllib.request` client (10s timeout, fail-open, `http://`/`https://` scheme guard, zero MCP server needed) fetching Quality Gate status and diff-scoped new-code issues. Reads `SONAR_TOKEN` strictly from environment variables and warns if a token key appears in `.codereview.json`.
+- Offline tests in [`tests/check.py`](tests/check.py) covering SARIF diff-filtering, `.codereview.json` token-leak guard, invalid URL scheme rejection, and pure SonarQube payload parsing.
 
 ---
 

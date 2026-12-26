@@ -176,7 +176,7 @@ Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_comman
 | **`step-budget-hook.py`** | `step-budget/v1.0.0` | [`tools/step-budget/step-budget-hook.py`](tools/step-budget/step-budget-hook.py) | [`README.md`](tools/step-budget/README.md) · [`examples/`](tools/step-budget/examples/) | Advisory lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier escalation (`WATCH` → `COMPACT` → `HANDOFF`), culprit tool/MCP attribution, per-turn cooldown, spike/uncached detection, and `--doctor`. | 3.10+ |
 | **`session-handoff`** | `session-handoff/v1.0.0` | [`tools/session-handoff/session-handoff.py`](tools/session-handoff/session-handoff.py) | [`README.md`](tools/session-handoff/README.md) · [`examples/`](tools/session-handoff/examples/) | Workspace-verified Markdown checkpoints (`.handoffs/<TS>-<slug>.md`) with interactive `--pick` / `--sessions` browser, `--emergency` quota-exhaustion recovery, multi-repo snapshots, and cross-model Resume Prompts. | 3.10+ |
 | **`phased-plan`** | `phased-plan/v1.0.0` | [`tools/phased-plan/phased-plan.py`](tools/phased-plan/phased-plan.py) | [`README.md`](tools/phased-plan/README.md) · [`examples/`](tools/phased-plan/examples/) | Scaffolds multi-phase plans (`plan.md`, `progress.md`, `todos/phase-XX.md`), validates structure/line budgets/links (`check`), syncs checklists while preserving custom notes, and prints fresh-session prompts (`next --copy`). | 3.10+ |
-| **`code-review-prep`** | `code-review/v1.0.0` | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
+| **`code-review-prep`** | `code-review/v1.1.0` | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, optional `--sarif` & `--sonar` static analysis, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
 
 ### 2. Reusable Agent Skills (4 Colocated Skills inside [`tools/`](tools/README.md))
 
@@ -240,7 +240,7 @@ cd ai-agent-toolkit
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
   | sh -s -- --clients agy,cursor,claude
 
-# Or install ONLY standalone `code-review` (optionally pin with --ref code-review/v1.0.0)
+# Or install ONLY standalone `code-review` (optionally pin with --ref code-review/v1.1.0)
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
   | sh -s -- agy cursor claude
 ```
@@ -273,7 +273,7 @@ Merge the printed JSON entry into your client's hook configuration (for Claude C
 - **`step-budget-hook.py`:** `-V`/`--version`, `--agent {cursor,agy,codex,claude}`, `--doctor`, `--reset`, `--soft N`, `--hard N`, `--soft-tokens N`, `--hard-tokens N`, `--critical-tokens N`, `--repeat-tokens N`, `--cooldown-steps N`, `--cursor-mode {ask,deny,post}`, `--color`/`--no-color` ([full docs](tools/step-budget/README.md))
 - **`session-handoff`:** `-V`/`--version`, `--dir DIR`, `--repos DIR...`, `--agent {auto,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--sessions [N]`, `--pick`, `--emergency`, `--tail N`, `--note TEXT`, `--with-patch`, `--auto-plan`, `--allow-unverified-workspace`, `--no-transcript`, `--slug`, `--title`, `--goal`, `--done`, `--todo`/`--next`, `--blocker`, `--verify`, `--model`, `--plan`, `--sync-progress`, `--dry-run`, `--list [N]`, `--latest`, `--resume`, `--copy`, `--json`, `--color`/`--no-color` ([full docs](tools/session-handoff/README.md))
 - **`phased-plan`:** `-V`/`--version` · Common `--dir`, `--json`, `--color`/`--no-color` · Subcommands: `init <slug>`, `status [slug]`, `list`, `next [slug] [--copy|--raw]`, `check [slug]`, `add-task <slug> <phase> <task> [--sync-next]`, `done <slug> <phase> <task> [--undo|--confirm-all|--sync-next]` ([full docs](tools/phased-plan/README.md))
-- **`code-review-prep`:** `-V`/`--version`, `--dir DIR`, `--base REF`, `--staged`, `--unstaged`, `--files`, `--paths [PATHS...]`, `--config PATH`, `--no-config`, `--score JSON`, `--blockers JSON`, `--majors JSON`, `--minors JSON`, `--block-release`, `--json`, `--color`/`--no-color` ([full docs](tools/code-review/README.md))
+- **`code-review-prep`:** `-V`/`--version`, `--dir DIR`, `--base REF`, `--staged`, `--unstaged`, `--files`, `--paths [PATHS...]`, `--config PATH`, `--no-config`, `--sarif PATH` *(repeatable)*, `--sarif-all`, `--sonar`, `--sonar-url`, `--sonar-project`, `--sonar-branch`, `--sonar-pr`, `--sonar-all`, `--score JSON`, `--blockers JSON`, `--majors JSON`, `--minors JSON`, `--block-release`, `--json`, `--color`/`--no-color` ([full docs](tools/code-review/README.md))
 
 ---
 

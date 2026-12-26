@@ -4,9 +4,10 @@
 Uses Python standard library only (Python 3.9+). Never modifies repo files or calls any AI model.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 import argparse
+import base64
 from collections import Counter
 import fnmatch
 import json
@@ -15,6 +16,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
 # --- Extensions & Filenames -> Reference Checklists ---
 
@@ -383,6 +387,7 @@ def load_project_config(root, config_path=None, disabled=False):
         "ignoreScans": set(),
         "ignoreSecuritySignals": [],
         "extraRefs": [],
+        "sonar": {},
         "warning": None,
     }
     if disabled:
@@ -416,6 +421,18 @@ def load_project_config(root, config_path=None, disabled=False):
                 rn = Path(r.strip()).name
                 if rn in valid_refs and rn not in cfg["extraRefs"]:
                     cfg["extraRefs"].append(rn)
+    sonar_raw = raw.get("sonar")
+    if isinstance(sonar_raw, dict):
+        if "token" in sonar_raw or "authToken" in sonar_raw:
+            cfg["warning"] = "Never store SonarQube tokens in .codereview.json; set SONAR_TOKEN in your shell instead."
+        sonar_cfg = {}
+        for key in ("url", "projectKey", "branch"):
+            val = sonar_raw.get(key)
+            if isinstance(val, str) and val.strip():
+                sonar_cfg[key] = val.strip()
+        if isinstance(sonar_raw.get("newCodeOnly"), bool):
+            sonar_cfg["newCodeOnly"] = sonar_raw["newCodeOnly"]
+        cfg["sonar"] = sonar_cfg
     return cfg
 
 
@@ -796,6 +813,330 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
     }
 
 
+# --- Optional External Static Analysis (SARIF 2.1.0 + Opt-In SonarQube REST API) ---
+
+MAX_SARIF_BYTES = 20 * 1024 * 1024
+SEVERITY_RANK = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+EXTERNAL_SEC_RE = re.compile(
+    r"(?i)\b(?:security|cwe-\d+|owasp|vuln|vulnerability|hotspot|sqli|sql[-_]?injection|xss|ssrf|csrf|"
+    r"command[-_]?injection|path[-_]?traversal|deserializ|secret|hardcoded|password|crypto|auth|idor|rce)\b"
+)
+
+
+def normalize_finding_path(raw, project_key=None):
+    s = str(raw or "").strip().replace("\\", "/")
+    if s.startswith("file://"):
+        s = urllib.parse.unquote(urllib.parse.urlparse(s).path)
+    if project_key and s.startswith(f"{project_key}:"):
+        s = s[len(project_key) + 1 :]
+    elif ":" in s and not re.match(r"^[A-Za-z]:/", s):
+        # SonarQube component format: "<projectKey>:<relative/path>"
+        s = s.split(":", 1)[1]
+    while s.startswith("./"):
+        s = s[2:]
+    return s.lstrip("/")
+
+
+def path_matches_scope(rel, scope_set):
+    if not scope_set:
+        return True
+    norm = normalize_finding_path(rel)
+    if not norm:
+        return False
+    if norm in scope_set:
+        return True
+    for s in scope_set:
+        if norm.endswith("/" + s) or s.endswith("/" + norm):
+            return True
+    return False
+
+
+def is_external_security_hit(rule, message, issue_type=""):
+    if str(issue_type or "").upper() in ("VULNERABILITY", "SECURITY_HOTSPOT"):
+        return True
+    return bool(EXTERNAL_SEC_RE.search(f"{rule} {message}"))
+
+
+def load_sarif_findings(sarif_paths, scope_files, include_all=False):
+    """Parse one or more local SARIF 2.1.0 reports (100% offline, stdlib only)."""
+    scope_set = {normalize_finding_path(f) for f in (scope_files or ()) if f}
+    findings = []
+    warnings = []
+    tools_seen = Counter()
+    filtered_out = 0
+    seen_keys = set()
+    level_map = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW", "none": "LOW"}
+
+    for raw_path in (sarif_paths or ()):
+        sp = Path(raw_path).expanduser()
+        if not sp.is_file():
+            warnings.append(f"SARIF file not found: {raw_path}")
+            continue
+        try:
+            if sp.stat().st_size > MAX_SARIF_BYTES:
+                warnings.append(f"SARIF file exceeds 20 MB limit: {sp.name}")
+                continue
+            doc = json.loads(sp.read_text(encoding="utf-8"))
+            if not isinstance(doc, dict) or not isinstance(doc.get("runs"), list):
+                raise ValueError("missing SARIF 'runs' array")
+        except Exception as exc:
+            warnings.append(f"Invalid SARIF ({sp.name}): {exc}")
+            continue
+
+        for run in doc["runs"]:
+            if not isinstance(run, dict):
+                continue
+            driver = ((run.get("tool") or {}).get("driver") or {}) if isinstance(run.get("tool"), dict) else {}
+            tool_name = str(driver.get("name") or sp.stem).strip()[:40] or "sarif"
+            rules_meta = {}
+            for r in (driver.get("rules") or []):
+                if isinstance(r, dict) and r.get("id"):
+                    rules_meta[str(r["id"])] = r
+            for res in (run.get("results") or []):
+                if not isinstance(res, dict):
+                    continue
+                rule_id = str(res.get("ruleId") or "unknown").strip()[:80]
+                lvl = str(res.get("level") or "").lower()
+                if not lvl and rule_id in rules_meta:
+                    lvl = str(((rules_meta[rule_id].get("defaultConfiguration") or {}).get("level")) or "").lower()
+                severity = level_map.get(lvl, "MEDIUM")
+                msg_obj = res.get("message") or {}
+                msg = str(msg_obj.get("text") or msg_obj.get("markdown") or "").replace("\n", " ").strip()[:160]
+                locs = res.get("locations") or []
+                rel_path = ""
+                line_no = 0
+                if locs and isinstance(locs[0], dict):
+                    ploc = locs[0].get("physicalLocation") or {}
+                    art = ploc.get("artifactLocation") or {}
+                    reg = ploc.get("region") or {}
+                    rel_path = normalize_finding_path(art.get("uri") or "")
+                    if isinstance(reg.get("startLine"), int):
+                        line_no = max(0, reg["startLine"])
+                if not include_all and scope_set and (not rel_path or not path_matches_scope(rel_path, scope_set)):
+                    filtered_out += 1
+                    continue
+                dedup = (tool_name, rule_id, rel_path, line_no)
+                if dedup in seen_keys:
+                    continue
+                seen_keys.add(dedup)
+                tools_seen[tool_name] += 1
+                findings.append({
+                    "source": "sarif",
+                    "tool": tool_name,
+                    "rule": rule_id,
+                    "severity": severity,
+                    "type": "SECURITY" if is_external_security_hit(rule_id, msg) else "STATIC",
+                    "file": rel_path or "(project)",
+                    "line": line_no,
+                    "message": msg or rule_id,
+                    "security": is_external_security_hit(rule_id, msg),
+                })
+
+    return {
+        "findings": findings,
+        "tools": dict(tools_seen),
+        "filteredOut": filtered_out,
+        "warnings": warnings,
+    }
+
+
+def parse_sonar_payload(issues_payload, gate_payload, project_key, scope_files=(), include_all=False):
+    """Pure parser for SonarQube REST API responses (testable offline with zero network calls)."""
+    scope_set = {normalize_finding_path(f) for f in (scope_files or ()) if f}
+    sev_map = {"BLOCKER": "HIGH", "CRITICAL": "HIGH", "MAJOR": "MEDIUM", "MINOR": "LOW", "INFO": "LOW"}
+
+    gate = None
+    if isinstance(gate_payload, dict):
+        ps = gate_payload.get("projectStatus")
+        if isinstance(ps, dict) and ps.get("status"):
+            failed = []
+            for cond in (ps.get("conditions") or []):
+                if isinstance(cond, dict) and str(cond.get("status") or "").upper() in ("ERROR", "WARN"):
+                    metric = str(cond.get("metricKey") or "metric")
+                    actual = cond.get("actualValue")
+                    thresh = cond.get("errorThreshold")
+                    failed.append(f"{metric}={actual}" + (f" (limit {thresh})" if thresh is not None else ""))
+            gate = {
+                "status": str(ps["status"]).upper(),
+                "failedConditions": failed[:6],
+            }
+
+    findings = []
+    filtered_out = 0
+    seen_keys = set()
+    raw_issues = (issues_payload.get("issues") or []) if isinstance(issues_payload, dict) else []
+    for item in raw_issues:
+        if not isinstance(item, dict):
+            continue
+        rel_path = normalize_finding_path(item.get("component") or "", project_key=project_key)
+        if not include_all and scope_set and (not rel_path or not path_matches_scope(rel_path, scope_set)):
+            filtered_out += 1
+            continue
+        rule = str(item.get("rule") or "sonar:unknown").strip()[:80]
+        raw_sev = str(item.get("severity") or "MAJOR").upper()
+        severity = sev_map.get(raw_sev, "MEDIUM")
+        issue_type = str(item.get("type") or "CODE_SMELL").upper()
+        line_no = item.get("line") if isinstance(item.get("line"), int) else 0
+        if not line_no and isinstance(item.get("textRange"), dict) and isinstance(item["textRange"].get("startLine"), int):
+            line_no = item["textRange"]["startLine"]
+        msg = str(item.get("message") or rule).replace("\n", " ").strip()[:160]
+        dedup = ("SonarQube", rule, rel_path, line_no)
+        if dedup in seen_keys:
+            continue
+        seen_keys.add(dedup)
+        sec = is_external_security_hit(rule, msg, issue_type)
+        findings.append({
+            "source": "sonar",
+            "tool": "SonarQube",
+            "rule": rule,
+            "severity": severity,
+            "rawSeverity": raw_sev,
+            "type": issue_type,
+            "file": rel_path or "(project)",
+            "line": max(0, line_no),
+            "message": msg,
+            "security": sec,
+        })
+
+    return {
+        "qualityGate": gate,
+        "findings": findings,
+        "filteredOut": filtered_out,
+        "totalServerIssues": issues_payload.get("total") if isinstance(issues_payload, dict) else None,
+    }
+
+
+def _sonar_http_json(url, token=None, timeout=10):
+    headers = {"Accept": "application/json", "User-Agent": f"code-review-prep/{__version__}"}
+    if token:
+        auth_b64 = base64.b64encode(f"{token}:".encode("utf-8")).decode("ascii")
+        headers["Authorization"] = f"Basic {auth_b64}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def fetch_sonar_findings(base_url, project_key, token=None, branch=None, pr=None, scope_files=(), include_all=False, timeout=10):
+    """Opt-in SonarQube REST API fetch (stdlib urllib only; fail-open; never logs tokens)."""
+    warnings = []
+    if not base_url or not project_key:
+        warnings.append("SonarQube skipped: provide --sonar-url / SONAR_HOST_URL and --sonar-project / SONAR_PROJECT_KEY (or .codereview.json sonar settings).")
+        return {"qualityGate": None, "findings": [], "filteredOut": 0, "warnings": warnings}
+
+    parsed = urllib.parse.urlparse(base_url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        warnings.append("SonarQube skipped: --sonar-url must use http:// or https:// with a valid host.")
+        return {"qualityGate": None, "findings": [], "filteredOut": 0, "warnings": warnings}
+
+    root_url = base_url.strip().rstrip("/")
+    gate_params = {"projectKey": project_key}
+    issue_params = {"componentKeys": project_key, "resolved": "false", "ps": "100"}
+    if not include_all:
+        issue_params["inNewCodePeriod"] = "true"
+    if pr:
+        gate_params["pullRequest"] = str(pr)
+        issue_params["pullRequest"] = str(pr)
+    elif branch:
+        gate_params["branch"] = str(branch)
+        issue_params["branch"] = str(branch)
+
+    gate_payload = None
+    issues_payload = None
+    try:
+        gate_url = f"{root_url}/api/qualitygates/project_status?{urllib.parse.urlencode(gate_params)}"
+        gate_payload = _sonar_http_json(gate_url, token=token, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        warnings.append(f"SonarQube quality gate HTTP {exc.code} (check SONAR_TOKEN / projectKey).")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        warnings.append(f"SonarQube quality gate unreachable: {type(exc).__name__}")
+
+    try:
+        issues_url = f"{root_url}/api/issues/search?{urllib.parse.urlencode(issue_params)}"
+        issues_payload = _sonar_http_json(issues_url, token=token, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        warnings.append(f"SonarQube issues HTTP {exc.code} (check SONAR_TOKEN / permissions).")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        warnings.append(f"SonarQube issues unreachable: {type(exc).__name__}")
+
+    parsed_res = parse_sonar_payload(issues_payload, gate_payload, project_key, scope_files=scope_files, include_all=include_all)
+    parsed_res["warnings"] = warnings
+    return parsed_res
+
+
+def detect_git_branch(repo):
+    ok, out, _ = run_git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    branch = out.strip() if ok else ""
+    return branch if branch and branch != "HEAD" else None
+
+
+def attach_external_analysis(
+    data,
+    sarif_paths=(),
+    sarif_all=False,
+    sonar_enabled=False,
+    sonar_url=None,
+    sonar_project=None,
+    sonar_branch=None,
+    sonar_pr=None,
+    sonar_all=False,
+    cfg=None,
+):
+    """Enrich triage payload with optional SARIF / SonarQube findings (never called unless opted in)."""
+    if not sarif_paths and not sonar_enabled:
+        return data
+
+    scope_files = [c["path"] for c in data.get("changedFiles", ())] + [
+        (u["path"] if isinstance(u, dict) else u) for u in data.get("untrackedFiles", ())
+    ]
+    findings = []
+    tools_summary = Counter()
+    warnings = []
+    filtered_out = 0
+    quality_gate = None
+
+    if sarif_paths:
+        s_res = load_sarif_findings(sarif_paths, scope_files, include_all=sarif_all)
+        findings.extend(s_res["findings"])
+        tools_summary.update(s_res["tools"])
+        warnings.extend(s_res["warnings"])
+        filtered_out += s_res["filteredOut"]
+
+    if sonar_enabled:
+        sonar_cfg = (cfg or {}).get("sonar") or {}
+        eff_url = sonar_url or os.getenv("SONAR_HOST_URL") or sonar_cfg.get("url")
+        eff_proj = sonar_project or os.getenv("SONAR_PROJECT_KEY") or sonar_cfg.get("projectKey")
+        eff_pr = sonar_pr or os.getenv("SONAR_PR")
+        eff_branch = None if eff_pr else (sonar_branch or os.getenv("SONAR_BRANCH") or sonar_cfg.get("branch") or detect_git_branch(data["repo"]))
+        eff_token = os.getenv("SONAR_TOKEN")
+        eff_all = sonar_all or (sonar_cfg.get("newCodeOnly") is False)
+        q_res = fetch_sonar_findings(
+            eff_url, eff_proj, token=eff_token, branch=eff_branch, pr=eff_pr,
+            scope_files=scope_files, include_all=eff_all,
+        )
+        findings.extend(q_res["findings"])
+        if q_res["findings"]:
+            tools_summary["SonarQube"] += len(q_res["findings"])
+        elif q_res.get("qualityGate"):
+            tools_summary.setdefault("SonarQube", 0)
+        warnings.extend(q_res["warnings"])
+        filtered_out += q_res["filteredOut"]
+        quality_gate = q_res.get("qualityGate")
+
+    findings.sort(key=lambda x: (SEVERITY_RANK.get(x["severity"], 9), x["file"], x["line"]))
+    if any(f.get("security") for f in findings) and "security.md" not in data["recommendedReferences"]:
+        data["recommendedReferences"] = sorted(set(data["recommendedReferences"]) | {"security.md"})
+
+    data["externalAnalysis"] = {
+        "qualityGate": quality_gate,
+        "tools": dict(tools_summary),
+        "findingsCount": len(findings),
+        "filteredOutCount": filtered_out,
+        "warnings": warnings,
+        "findings": findings[:100],
+    }
+    return data
+
+
 # --- Styling (zero-dependency ANSI + Unicode cards, TTY-aware) ---
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -910,6 +1251,21 @@ def render_triage_card(data, st):
     if data["securitySignalFiles"]:
         sec_s = ", ".join(data["securitySignalFiles"][:5]) + (f" (+{len(data['securitySignalFiles']) - 5})" if len(data["securitySignalFiles"]) > 5 else "")
         print(card_row("Security", st.yellow(f"⚠ {sec_s}"), st))
+    ext = data.get("externalAnalysis")
+    if ext:
+        qg = ext.get("qualityGate")
+        if qg:
+            q_st = qg["status"]
+            q_badge = st.green("🟢 OK") if q_st == "OK" else (st.red(f"🔴 {q_st}") if q_st == "ERROR" else st.yellow(f"🟡 {q_st}"))
+            conds = f"  {st.dim('(' + ', '.join(qg['failedConditions'][:3]) + ')')}" if qg.get("failedConditions") else ""
+            print(card_row("QualityGate", q_badge + conds, st))
+        if ext.get("tools"):
+            t_bits = ", ".join(f"{name} ({cnt})" for name, cnt in sorted(ext["tools"].items()))
+            if ext.get("filteredOutCount"):
+                t_bits += f" · {ext['filteredOutCount']} outside diff filtered"
+            print(card_row("StaticTools", st.cyan(t_bits), st))
+        for warn in ext.get("warnings", ())[:3]:
+            print(card_row("StaticWarn", st.yellow(f"⚠ {warn}"), st))
     sec_label = f"Files ({data['changedCount']})" if data.get("mode") == "files" else f"Changed Files ({data['changedCount']})"
     print(card_sec(sec_label, st, width=w))
     for c in data["changedFiles"][:25]:
@@ -936,6 +1292,19 @@ def render_triage_card(data, st):
             print(card_line(f"{icon} {st.cyan('[' + h['scan'] + ']')}{t_tag} {st.white(loc)}  {st.gray('→')}  {st.dim(h['snippet'])}", st))
         if data["prescanHitsCount"] > 20:
             print(card_line(st.dim(f"... +{data['prescanHitsCount'] - 20} more hits (use --json for full list)"), st))
+    if ext:
+        print(card_sec(f"External Static Analysis Hits ({ext['findingsCount']})", st, width=w))
+        if not ext["findings"]:
+            print(card_line(st.green("✓ Zero in-scope external static findings"), st))
+        else:
+            for f in ext["findings"][:20]:
+                sev = f["severity"]
+                icon = st.red("✕") if sev == "HIGH" else (st.yellow("⚠") if sev == "MEDIUM" else st.dim("·"))
+                loc = f"{f['file']}:{f['line']}" if f.get("line") else f["file"]
+                tag = f"[{f['tool']}:{f['rule']}]"
+                print(card_line(f"{icon} {st.cyan(tag)} {st.white(loc)}  {st.gray('→')}  {st.dim(f['message'][:95])}", st))
+            if ext["findingsCount"] > 20:
+                print(card_line(st.dim(f"... +{ext['findingsCount'] - 20} more findings (use --json for full list)"), st))
     print(card_end(st.dim("💡 Load ONLY listed references/*.md · inspect every hit directly · never guess."), st))
 
 
@@ -990,6 +1359,14 @@ def main():
     p.add_argument("--paths", nargs="*", default=[], help="Optional path filter(s) or direct file targets")
     p.add_argument("--config", help="Optional path to .codereview.json (default: <dir>/.codereview.json)")
     p.add_argument("--no-config", action="store_true", help="Ignore .codereview.json for a strict unfiltered audit")
+    p.add_argument("--sarif", action="append", default=[], help="Optional local SARIF 2.1.0 report file (repeatable; SonarQube, Semgrep, Detekt, Ruff, Clippy, ESLint)")
+    p.add_argument("--sarif-all", action="store_true", help="Include SARIF findings outside changed/target files (default: diff-scoped)")
+    p.add_argument("--sonar", action="store_true", help="Opt-in: fetch SonarQube Quality Gate & issues via REST API (uses SONAR_HOST_URL & SONAR_TOKEN)")
+    p.add_argument("--sonar-url", help="SonarQube base URL (overrides SONAR_HOST_URL and .codereview.json)")
+    p.add_argument("--sonar-project", help="SonarQube project key (overrides SONAR_PROJECT_KEY and .codereview.json)")
+    p.add_argument("--sonar-branch", help="SonarQube branch name (default: SONAR_BRANCH, .codereview.json, or current Git branch)")
+    p.add_argument("--sonar-pr", help="SonarQube pull request ID (takes precedence over --sonar-branch)")
+    p.add_argument("--sonar-all", action="store_true", help="Include all open SonarQube issues instead of filtering to changed files & new code")
     p.add_argument("--score", help="Compute deterministic Quality Grade from JSON dimension map (supports null/'N/A')")
     p.add_argument("--blockers", default="[]", help="JSON list of dimensions with P0 Blocker findings (−35 each, caps index <=50)")
     p.add_argument("--majors", default="[]", help="JSON list of dimensions with P1 Major findings (−15 each, caps index <=70)")
@@ -1016,9 +1393,22 @@ def main():
             render_grade_card(res, st)
         return
 
+    cfg = load_project_config(Path(a.dir).resolve(), config_path=a.config, disabled=a.no_config)
     data = triage_repo(
         a.dir, base=a.base, staged=a.staged, unstaged=a.unstaged, paths=a.paths,
         files_mode=a.files, config_path=a.config, no_config=a.no_config,
+    )
+    attach_external_analysis(
+        data,
+        sarif_paths=a.sarif,
+        sarif_all=a.sarif_all,
+        sonar_enabled=a.sonar,
+        sonar_url=a.sonar_url,
+        sonar_project=a.sonar_project,
+        sonar_branch=a.sonar_branch,
+        sonar_pr=a.sonar_pr,
+        sonar_all=a.sonar_all,
+        cfg=cfg,
     )
     if a.json:
         print(json.dumps(data, indent=2, ensure_ascii=False))

@@ -2,7 +2,7 @@
 
 An ultra-token-efficient, security-first **Agent Skill** (`code-review`) paired with a zero-dependency Python companion CLI (`code-review-prep`) for high-precision code reviews across **10+ languages, mobile/web platforms, SQL migrations, Docker, and CI/CD** in **Antigravity**, **Claude Code (CLI)**, **Cursor**, and **Codex**.
 
-> **Zero external dependencies:** `scripts/review-prep.py` uses Python's standard library (`Python 3.9+`) only, never calls an AI model, and never edits repository files.
+> **Zero external dependencies & offline by default:** `scripts/review-prep.py` uses Python's standard library (`Python 3.9+`) only, never calls an AI model, never edits repository files, and stays 100% offline unless you explicitly opt into `--sonar`.
 
 ---
 
@@ -152,9 +152,9 @@ const payload = RefundRequestSchema.parse(await req.json());
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
   | sh -s -- agy cursor claude
 
-# Or pin to a specific release tag (e.g. code-review/v1.0.0)
-curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.0.0/tools/code-review/install.sh \
-  | sh -s -- --ref code-review/v1.0.0 agy cursor claude
+# Or pin to a specific release tag (e.g. code-review/v1.1.0)
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.1.0/tools/code-review/install.sh \
+  | sh -s -- --ref code-review/v1.1.0 agy cursor claude
 ```
 
 Override the CLI target directory with `CODE_REVIEW_BIN_DIR="$HOME/bin" sh install.sh --force agy cursor`, ensure `~/.local/bin` is in your `PATH`, and verify:
@@ -227,8 +227,16 @@ code-review-prep [options]
 | `--unstaged` | Flag | Inspect unstaged working-tree changes only. |
 | `--files` | Flag | Scan files/directories directly without requiring a Git diff. |
 | `--paths [PATHS ...]` | Optional paths | Restrict diff triage/pre-scan or specify target files/folders in `--files` / non-Git mode. |
-| `--config PATH` | Path (default: `<dir>/.codereview.json`) | Load optional zero-token project ignore/architecture config (ignores paths, pre-scan tags, security filename signals, or adds `extraRefs`). |
+| `--config PATH` | Path (default: `<dir>/.codereview.json`) | Load optional zero-token project ignore/architecture config (ignores paths, pre-scan tags, security filename signals, adds `extraRefs`, or stores non-secret SonarQube `url`/`projectKey`). |
 | `--no-config` | Flag | Ignore `.codereview.json` for a strict unfiltered audit. |
+| `--sarif PATH` | File path (repeatable) | Load local **SARIF 2.1.0** report(s) from SonarQube, Semgrep, Detekt, Ruff, ESLint, Clippy, or CodeQL (100% offline; filtered to changed/target files by default). |
+| `--sarif-all` | Flag | Include SARIF findings outside the current diff/target scope. |
+| `--sonar` | Flag (opt-in) | Fetch SonarQube Quality Gate & unresolved issues via REST API (stdlib `urllib` only; 10s timeout; fail-open; reads `SONAR_TOKEN` from env only). |
+| `--sonar-url URL` | `http://` or `https://` URL | SonarQube server base URL (overrides `SONAR_HOST_URL` and `.codereview.json` `sonar.url`). |
+| `--sonar-project KEY` | String | SonarQube project key (overrides `SONAR_PROJECT_KEY` and `.codereview.json` `sonar.projectKey`). |
+| `--sonar-branch NAME` | String | Optional SonarQube branch (defaults to `SONAR_BRANCH`, `.codereview.json`, or current Git branch). |
+| `--sonar-pr ID` | String | Optional SonarQube Pull Request ID (takes precedence over `--sonar-branch`). |
+| `--sonar-all` | Flag | Include all open SonarQube issues instead of filtering to changed files & `inNewCodePeriod=true`. |
 | `--score JSON` | JSON object | Compute deterministic A–F Quality Grade from dimension scores (`correctness`, `security`, `architecture`, `tests`, `performance`, `maintainability`; supports `null` / `"N/A"`). |
 | `--blockers JSON` | JSON array (default: `[]`) | Dimensions with `P0 Blocker` findings (`−35` each, caps overall index `<= 50`; any `security` P0 auto-triggers `DO NOT MERGE`). |
 | `--majors JSON` | JSON array (default: `[]`) | Dimensions with `P1 Major` findings (`−15` each, caps overall index `<= 70` and enforces `FIX BEFORE MERGE`). |
@@ -343,10 +351,51 @@ Tailor `code-review` per repository at two optional levels (zero penalty if abse
 
 ---
 
+## Optional Static Analysis (`--sarif` & `--sonar`)
+
+Both integrations are **100% optional** (zero score penalty and zero network calls when unused) and run inside `code-review-prep` at **0 AI tokens**, filtering findings down to only the files in your diff so context stays compact:
+
+### Option A — Universal Offline SARIF 2.1.0 (`--sarif`, Recommended)
+Works with **any** static analyzer that exports SARIF (**SonarQube**, **Semgrep**, **Detekt** for Kotlin, **Ruff** for Python, **ESLint**, **Cargo Clippy**, **CodeQL**):
+
+```sh
+# Diff-scoped SARIF findings merged directly into the zero-token triage card
+code-review-prep --base main --sarif semgrep.sarif --sarif detekt.sarif
+
+# Try the bundled offline demo
+sh tools/code-review/examples/sarif-demo.sh
+```
+
+### Option B — Direct Opt-In SonarQube REST API (`--sonar`, Zero MCP Needed)
+Uses Python's stdlib `urllib.request` only (no MCP server, no `pip install`, 10s timeout, fail-open). **Never put tokens in `.codereview.json`** — `code-review-prep` reads `SONAR_TOKEN` exclusively from your shell environment and warns if a token key appears in JSON:
+
+```sh
+export SONAR_HOST_URL="https://sonar.example.com"
+export SONAR_TOKEN="squ_..."
+
+# Fetch Quality Gate + new-code issues on changed files for the current branch (or --sonar-pr 42)
+code-review-prep --base main --sonar --sonar-project my-service
+```
+
+Optional non-secret defaults in `.codereview.json`:
+
+```json
+{
+  "sonar": {
+    "url": "https://sonar.example.com",
+    "projectKey": "my-service",
+    "newCodeOnly": true
+  }
+}
+```
+
+---
+
 ## Bundled Examples, Token Tips & Uninstall
 
 ### Examples (`examples/`)
 - [`examples/triage-demo.sh`](examples/triage-demo.sh) — Direct file-mode pre-scan demo (`--files`).
+- [`examples/sarif-demo.sh`](examples/sarif-demo.sh) & [`examples/sample.sarif`](examples/sample.sarif) — Offline SARIF 2.1.0 diff-scoped static analysis demo.
 - [`examples/score-demo.sh`](examples/score-demo.sh) — Deterministic P1 + `N/A` scorecard demo.
 - [`examples/codereview.example.json`](examples/codereview.example.json) — `.codereview.json` zero-token ignore & architecture template.
 - [`examples/AGENTS-modular-mvi.example.md`](examples/AGENTS-modular-mvi.example.md) · [`examples/codereview-mvvm.example.md`](examples/codereview-mvvm.example.md) · [`examples/codereview-hexagonal.example.md`](examples/codereview-hexagonal.example.md) — Architecture rule templates.

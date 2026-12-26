@@ -236,6 +236,51 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     write(sessions/("rollout-copy-"+sid+".jsonl"),[metadata(project)])
     handoff("--sid",sid,"--dry-run",fail=True)
     print("OK  Git paths, session identity, workspace match, exclusions, private handoff and explicit sync")
+    # Code Review Prep v1.1.0: --version, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
+    cr_script=ROOT/"tools/code-review/scripts/review-prep.py"
+    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.1.0"
+    cr_repo=home/"cr-demo"
+    (cr_repo/"src").mkdir(parents=True)
+    (cr_repo/"src/refunds.ts").write_text("export async function post(req: any) { return req.body; }\n")
+    (cr_repo/".codereview.json").write_text(json.dumps(dict(
+        architecture="hexagonal",
+        sonar=dict(url="https://sonar.example.invalid",projectKey="demo-proj",token="SUPER_SECRET_DO_NOT_LEAK")
+    )))
+    sarif_json=json.loads(run(
+        PY,cr_script,"--dir",cr_repo,"--files","--paths","src/refunds.ts",
+        "--sarif",ROOT/"tools/code-review/examples/sample.sarif","--json"
+    ))
+    assert "Never store SonarQube tokens" in (sarif_json.get("configWarning") or "")
+    assert "SUPER_SECRET_DO_NOT_LEAK" not in json.dumps(sarif_json)
+    ext=sarif_json["externalAnalysis"]
+    assert ext["findingsCount"]==1 and ext["filteredOutCount"]==1
+    assert ext["findings"][0]["file"]=="src/refunds.ts" and "security.md" in sarif_json["recommendedReferences"]
+    sarif_all=json.loads(run(
+        PY,cr_script,"--dir",cr_repo,"--files","--paths","src/refunds.ts",
+        "--sarif",ROOT/"tools/code-review/examples/sample.sarif","--sarif-all","--json"
+    ))
+    assert sarif_all["externalAnalysis"]["findingsCount"]==2
+    # Reject non-http(s) SonarQube URL safely (fail-open, zero crash)
+    bad_sonar=json.loads(run(
+        PY,cr_script,"--dir",cr_repo,"--files","--paths","src/refunds.ts",
+        "--sonar","--sonar-url","file:///etc/passwd","--sonar-project","demo-proj","--json"
+    ))
+    assert any("http:// or https://" in w for w in bad_sonar["externalAnalysis"]["warnings"])
+    # Pure offline SonarQube payload parser test (zero network)
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("review_prep",cr_script)
+    rp=importlib.util.module_from_spec(spec); spec.loader.exec_module(rp)
+    parsed_sonar=rp.parse_sonar_payload(
+        dict(total=2,issues=[
+            dict(rule="typescript:S3649",severity="CRITICAL",type="VULNERABILITY",component="demo-proj:src/refunds.ts",line=1,message="Unsanitized SQL input"),
+            dict(rule="typescript:S1135",severity="INFO",type="CODE_SMELL",component="demo-proj:src/other.ts",line=5,message="TODO comment"),
+        ]),
+        dict(projectStatus=dict(status="ERROR",conditions=[dict(metricKey="new_vulnerabilities",status="ERROR",actualValue="1",errorThreshold="0")])),
+        "demo-proj",scope_files=["src/refunds.ts"],include_all=False,
+    )
+    assert parsed_sonar["qualityGate"]["status"]=="ERROR" and parsed_sonar["filteredOut"]==1
+    assert len(parsed_sonar["findings"])==1 and parsed_sonar["findings"][0]["security"] is True and parsed_sonar["findings"][0]["severity"]=="HIGH"
+    print("OK  code-review-prep v1.1.0 (--version, SARIF diff filtering, token guard & SonarQube parser)")
     print(run(PY,"tests/handoff.py").strip())
     print(run("sh","tools/step-budget/smoke-test.sh").strip())
     print("All checks passed. Client integration remains a separate test.")
