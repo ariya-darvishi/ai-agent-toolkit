@@ -29,7 +29,7 @@ Every tool covers one concrete stage of the AI-assisted engineering loop — and
   4. HANDOFF (0 tokens, even on quota exhaustion)     5. CODE & SECURITY REVIEW (pre-merge)
   ───────────────────────────────────────────────     ─────────────────────────────────────
   session-handoff (--pick --emergency --copy)         code-review + code-review-prep
-  Workspace-verified checkpoints & cross-model        Progressive-disclosure 8-stack audits
+  Workspace-verified checkpoints & cross-model        Progressive-disclosure 9-stack audits
   Resume Prompts from any standalone terminal         Deterministic A–F quality grade (0–100)
 ```
 
@@ -176,13 +176,13 @@ Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_comman
 | **`step-budget-hook.py`** | `step-budget/v1.0.0` | [`tools/step-budget/step-budget-hook.py`](tools/step-budget/step-budget-hook.py) | [`README.md`](tools/step-budget/README.md) · [`examples/`](tools/step-budget/examples/) | Advisory lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier escalation (`WATCH` → `COMPACT` → `HANDOFF`), culprit tool/MCP attribution, per-turn cooldown, spike/uncached detection, and `--doctor`. | 3.10+ |
 | **`session-handoff`** | `session-handoff/v1.0.0` | [`tools/session-handoff/session-handoff.py`](tools/session-handoff/session-handoff.py) | [`README.md`](tools/session-handoff/README.md) · [`examples/`](tools/session-handoff/examples/) | Workspace-verified Markdown checkpoints (`.handoffs/<TS>-<slug>.md`) with interactive `--pick` / `--sessions` browser, `--emergency` quota-exhaustion recovery, multi-repo snapshots, and cross-model Resume Prompts. | 3.10+ |
 | **`phased-plan`** | `phased-plan/v1.0.0` | [`tools/phased-plan/phased-plan.py`](tools/phased-plan/phased-plan.py) | [`README.md`](tools/phased-plan/README.md) · [`examples/`](tools/phased-plan/examples/) | Scaffolds multi-phase plans (`plan.md`, `progress.md`, `todos/phase-XX.md`), validates structure/line budgets/links (`check`), syncs checklists while preserving custom notes, and prints fresh-session prompts (`next --copy`). | 3.10+ |
-| **`code-review-prep`** | `code-review/v1.1.0` | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, optional `--sarif` & `--sonar` static analysis, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
+| **`code-review-prep`** | `code-review/v1.2.0` | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, optional `--sarif` & `--sonar` static analysis, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
 
 ### 2. Reusable Agent Skills (4 Colocated Skills inside [`tools/`](tools/README.md))
 
 | Skill | Location | Paired CLI | Best For |
 | --- | --- | --- | --- |
-| **`code-review`** | [`tools/code-review/SKILL.md`](tools/code-review/SKILL.md) + 8 `references/*.md` | `code-review-prep` + `file-outline` | Security-first, multi-language PR/branch/file reviews across Android, Kotlin, Java, KMP, Swift/iOS, Rust, TS/JS/Next.js, Go, Python, SQL Migrations, Docker & CI/CD. Respects project architecture (`MVI`, `MVVM`, Modular, Hexagonal) via `.codereview.md`/`AGENTS.md`/`CLAUDE.md` and zero-token `.codereview.json` ignores. |
+| **`code-review`** | [`tools/code-review/SKILL.md`](tools/code-review/SKILL.md) + 9 `references/*.md` | `code-review-prep` + `file-outline` | Security-first, multi-language PR/branch/file reviews across Android, Kotlin, Java, KMP, Swift/iOS, Rust, TS/JS/Next.js, Go, Python, C#/.NET, SQL Migrations, Docker & CI/CD. Respects project architecture (`MVI`, `MVVM`, Modular, Hexagonal) via `.codereview.md`/`AGENTS.md`/`CLAUDE.md` and zero-token `.codereview.json` ignores. |
 | **`phased-planning`** | [`tools/phased-plan/SKILL.md`](tools/phased-plan/SKILL.md) | `phased-plan` | Multi-layer & 50–100+ file features: bounded discovery with `Entry Anchors` + `Follow Pattern`, frozen contracts, horizontal mobile slicing, `Pre-Flight` & `Batch-First` execution. |
 | **`session-handoff`** | [`tools/session-handoff/SKILL.md`](tools/session-handoff/SKILL.md) | `session-handoff` | Clean mid-task pauses, quota-limit saves, and verified model/session switches without leaking secrets or pasting raw transcripts. |
 | **`session-monitor`** | [`tools/session-monitor/SKILL.md`](tools/session-monitor/SKILL.md) | `session-monitor` | Single-command on-demand token, cache, spike, and health audit with a 1-line next action (`continue`, `/compact`, or `session-handoff`). |
@@ -240,7 +240,7 @@ cd ai-agent-toolkit
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
   | sh -s -- --clients agy,cursor,claude
 
-# Or install ONLY standalone `code-review` (optionally pin with --ref code-review/v1.1.0)
+# Or install ONLY standalone `code-review` (optionally pin with --ref code-review/v1.2.0)
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
   | sh -s -- agy cursor claude
 ```
@@ -289,7 +289,7 @@ ai-agent-toolkit/
 ├── LICENSE                      # MIT License
 ├── .gitignore                   # Standard Git exclusions
 ├── tools/                       # All 6 self-contained CLIs + 4 colocated Agent Skills
-│   ├── code-review/             # SKILL.md + review-prep.py + 8 references + standalone install.sh + examples/
+│   ├── code-review/             # SKILL.md + review-prep.py + 9 references + standalone install.sh + examples/
 │   ├── file-outline/            # file-outline.py + install.sh + examples/
 │   ├── phased-plan/             # phased-plan.py + SKILL.md + demo/plans/ + install.sh + examples/
 │   ├── session-handoff/         # session-handoff.py + SKILL.md + install.sh + examples/

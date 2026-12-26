@@ -15,7 +15,7 @@ Load when the diff touches auth, sessions, RBAC, APIs, SQL/DB, webhooks, billing
    - **XSS / Template / HTML:** `dangerouslySetInnerHTML`, `innerHTML`, `v-html`, unescaped template output, `javascript:` URLs in `href`/`src`.
    - **SSRF:** Fetching user-supplied URLs without strict scheme (`https`), DNS/IP allowlist, and blocking link-local/private ranges (`127.0.0.0/8`, `169.254.169.254`, `10.0.0.0/8`, `::1`, IPv6-mapped IPv4) **after** redirect resolution.
    - **Path Traversal / Zip-Slip:** Joining user-controlled filenames/paths (`path.join`, `Path / name`) without canonicalizing (`resolve()`) and verifying prefix containment + rejecting symlinks.
-   - **Unsafe Deserialization:** `pickle.loads`, `yaml.load` (without `SafeLoader`), Java `ObjectInputStream`, PHP `unserialize`, untrusted protobuf/JSON polymorphic types.
+   - **Unsafe Deserialization:** `pickle.loads`, `yaml.load` (without `SafeLoader`), Java `ObjectInputStream`, .NET `BinaryFormatter`/`TypeNameHandling`, PHP `unserialize`, untrusted protobuf/JSON polymorphic types.
 
 ## Financial, Business Logic & Concurrency Integrity
 - **Server-authoritative math:** Prices, discounts, tax, revenue shares, entitlements, and quota checks MUST be computed strictly server-side — never accept `price`, `total`, `discount`, `isPro`, or `role` from clients.

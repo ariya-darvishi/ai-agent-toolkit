@@ -123,6 +123,7 @@ const payload = RefundRequestSchema.parse(await req.json());
 | [`references/ts-js.md`](references/ts-js.md) | **TypeScript, JavaScript, Node.js, React, Next.js:** `as any` escapes, Zod boundary validation, React `useEffect` races/stale closures, Next.js App Router RSC/Client boundary & `'use server'` Server Action auth/cache leaks, XSS, TLS/CORS traps, Prototype Pollution |
 | [`references/go.md`](references/go.md) | **Go:** Goroutine & `context.Context` leaks, data races & mutex copying, `defer` in loops, typed `nil` interface trap, slice aliasing, `http.Client` timeouts & `resp.Body.Close()`, SQL `rows.Err()`, shell exec injection, `%w` wrapping |
 | [`references/python.md`](references/python.md) | **Python:** `eval`/`exec`/`pickle`/`yaml.load`/`shell=True`, SQL f-strings, path traversal, `asyncio` event-loop blocking, mutable default args, late-binding closures, `0`/`None` truthiness bugs, N+1 ORM queries, context managers |
+| [`references/csharp-dotnet.md`](references/csharp-dotnet.md) | **C# & .NET (ASP.NET Core, EF Core, Blazor/Razor, Desktop):** `async void`, `.Result`/`.Wait()`/`.GetAwaiter().GetResult()` deadlocks, `CancellationToken` propagation, `FromSqlRaw($"...")` SQLi, `BinaryFormatter`/`TypeNameHandling` RCE, TLS bypass, `[Authorize]`/`[AllowAnonymous]`/CSRF/over-posting, `@Html.Raw` XSS, `new HttpClient()` socket exhaustion, captive `DbContext` lifetimes, `IDisposable`, EF Core N+1 & client-eval, `decimal` money math |
 | [`references/sql-infra.md`](references/sql-infra.md) | **SQL Migrations, Docker & CI/CD:** Zero-downtime expand-and-contract DDL, `CREATE INDEX CONCURRENTLY`, table-locking `NOT NULL`/`ALTER TYPE`, FK indexes, Docker non-root `USER` & layer secrets, GitHub Actions `pull_request_target` RCE, `${{ ... }}` script injection, SHA pinning |
 
 ---
@@ -152,9 +153,9 @@ const payload = RefundRequestSchema.parse(await req.json());
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
   | sh -s -- agy cursor claude
 
-# Or pin to a specific release tag (e.g. code-review/v1.1.0)
-curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.1.0/tools/code-review/install.sh \
-  | sh -s -- --ref code-review/v1.1.0 agy cursor claude
+# Or pin to a specific release tag (e.g. code-review/v1.2.0)
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.2.0/tools/code-review/install.sh \
+  | sh -s -- --ref code-review/v1.2.0 agy cursor claude
 ```
 
 Override the CLI target directory with `CODE_REVIEW_BIN_DIR="$HOME/bin" sh install.sh --force agy cursor`, ensure `~/.local/bin` is in your `PATH`, and verify:
@@ -229,7 +230,7 @@ code-review-prep [options]
 | `--paths [PATHS ...]` | Optional paths | Restrict diff triage/pre-scan or specify target files/folders in `--files` / non-Git mode. |
 | `--config PATH` | Path (default: `<dir>/.codereview.json`) | Load optional zero-token project ignore/architecture config (ignores paths, pre-scan tags, security filename signals, adds `extraRefs`, or stores non-secret SonarQube `url`/`projectKey`). |
 | `--no-config` | Flag | Ignore `.codereview.json` for a strict unfiltered audit. |
-| `--sarif PATH` | File path (repeatable) | Load local **SARIF 2.1.0** report(s) from SonarQube, Semgrep, Detekt, Ruff, ESLint, Clippy, or CodeQL (100% offline; filtered to changed/target files by default). |
+| `--sarif PATH` | File path (repeatable) | Load local **SARIF 2.1.0** report(s) from SonarQube, Semgrep, Roslyn Analyzers (`dotnet build /p:ErrorLog=out.sarif`), Detekt, Ruff, ESLint, Clippy, or CodeQL (100% offline; filtered to changed/target files by default). |
 | `--sarif-all` | Flag | Include SARIF findings outside the current diff/target scope. |
 | `--sonar` | Flag (opt-in) | Fetch SonarQube Quality Gate & unresolved issues via REST API (stdlib `urllib` only; 10s timeout; fail-open; reads `SONAR_TOKEN` from env only). |
 | `--sonar-url URL` | `http://` or `https://` URL | SonarQube server base URL (overrides `SONAR_HOST_URL` and `.codereview.json` `sonar.url`). |
@@ -297,7 +298,7 @@ Tailor `code-review` per repository at two optional levels (zero penalty if abse
 | --- | --- |
 | `architecture` | Short label shown on the triage card (`multi-module-mvi`, `single-module-mvvm`, `hexagonal`, `monolith`). |
 | `ignorePaths` | Globs or folder prefixes skipped completely in both Git diff and `--files` modes. |
-| `ignoreScans` | Pre-scan tags to skip (e.g. `kt_physical_dir`, `kt_not_null_assert`, `rust_unwrap_panic`, `ts_unsafe_cast`, `swift_unchecked_sendable`, `py_bare_except`, `sql_blocking_ddl`). |
+| `ignoreScans` | Pre-scan tags to skip (e.g. `kt_physical_dir`, `kt_not_null_assert`, `cs_httpclient_new`, `cs_async_void`, `rust_unwrap_panic`, `ts_unsafe_cast`, `swift_unchecked_sendable`, `py_bare_except`, `sql_blocking_ddl`). |
 | `ignoreSecuritySignals` | Path globs that won't auto-load `references/security.md` by filename alone (real secret/security hits inside them still trigger). |
 | `extraRefs` | Optional extra `references/*.md` filenames to always include (e.g. `["security.md"]`). |
 
@@ -356,7 +357,7 @@ Tailor `code-review` per repository at two optional levels (zero penalty if abse
 Both integrations are **100% optional** (zero score penalty and zero network calls when unused) and run inside `code-review-prep` at **0 AI tokens**, filtering findings down to only the files in your diff so context stays compact:
 
 ### Option A — Universal Offline SARIF 2.1.0 (`--sarif`, Recommended)
-Works with **any** static analyzer that exports SARIF (**SonarQube**, **Semgrep**, **Detekt** for Kotlin, **Ruff** for Python, **ESLint**, **Cargo Clippy**, **CodeQL**):
+Works with **any** static analyzer that exports SARIF (**SonarQube**, **Semgrep**, **Roslyn Analyzers** for C#/.NET via `dotnet build /p:ErrorLog=roslyn.sarif`, **Detekt** for Kotlin, **Ruff** for Python, **ESLint**, **Cargo Clippy**, **CodeQL**):
 
 ```sh
 # Diff-scoped SARIF findings merged directly into the zero-token triage card

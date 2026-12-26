@@ -28,11 +28,11 @@ Examples:
   ./install.sh agy cursor claude
   ./install.sh --force all
 
-  # Online one-liner install (no clone required; optionally pin with --ref code-review/v1.0.0)
+  # Online one-liner install (no clone required; optionally pin with --ref code-review/v1.2.0)
   curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
     | sh -s -- agy cursor claude
-  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.0.0/tools/code-review/install.sh \
-    | sh -s -- --ref code-review/v1.0.0 agy cursor claude
+  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.2.0/tools/code-review/install.sh \
+    | sh -s -- --ref code-review/v1.2.0 agy cursor claude
 EOF
 }
 

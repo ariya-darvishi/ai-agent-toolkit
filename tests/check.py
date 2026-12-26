@@ -236,9 +236,9 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     write(sessions/("rollout-copy-"+sid+".jsonl"),[metadata(project)])
     handoff("--sid",sid,"--dry-run",fail=True)
     print("OK  Git paths, session identity, workspace match, exclusions, private handoff and explicit sync")
-    # Code Review Prep v1.1.0: --version, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
+    # Code Review Prep v1.2.0: --version, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
     cr_script=ROOT/"tools/code-review/scripts/review-prep.py"
-    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.1.0"
+    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.2.0"
     cr_repo=home/"cr-demo"
     (cr_repo/"src").mkdir(parents=True)
     (cr_repo/"src/refunds.ts").write_text("export async function post(req: any) { return req.body; }\n")
@@ -280,7 +280,54 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     )
     assert parsed_sonar["qualityGate"]["status"]=="ERROR" and parsed_sonar["filteredOut"]==1
     assert len(parsed_sonar["findings"])==1 and parsed_sonar["findings"][0]["security"] is True and parsed_sonar["findings"][0]["severity"]=="HIGH"
-    print("OK  code-review-prep v1.1.0 (--version, SARIF diff filtering, token guard & SonarQube parser)")
+    # C# / .NET first-class checklist routing, deterministic pre-scans, false-positive guards, artifact skips & removed [Authorize]
+    cs_repo=home/"cs-demo"
+    for sub in ("src","MyApp.Tests","bin/Debug/net8.0","obj/Debug/net8.0"):
+        (cs_repo/sub).mkdir(parents=True)
+    (cs_repo/"src/OrderController.cs").write_text(
+        "[Authorize]\n"
+        "public class OrderController {\n"
+        "  public async void FireAndForget() {\n"
+        "    var u = FetchUserAsync().Result;\n"
+        "    var safe = validation.Result;\n"
+        "    var badSql = db.Orders.FromSqlRaw($\"SELECT * FROM Orders WHERE Id = {id}\");\n"
+        "    var safeSql = db.Orders.FromSqlRaw(\"SELECT * FROM Orders WHERE Id = {0}\", id);\n"
+        "    var client = new HttpClient();\n"
+        "    var fmt = new BinaryFormatter();\n"
+        "  }\n"
+        "}\n"
+    )
+    (cs_repo/"src/Invoice.razor").write_text("@* @Html.Raw(commented) *@\n<div>@Html.Raw(Model.Notes)</div>\n")
+    (cs_repo/"src/appsettings.Production.json").write_text("{\"Logging\": {\"LogLevel\": {\"Default\": \"Warning\"}}}\n")
+    (cs_repo/"MyApp.Tests/OrderServiceTests.cs").write_text("public class OrderServiceTests { void T() { var c = new HttpClient(); } }\n")
+    (cs_repo/"bin/Debug/net8.0/Gen.cs").write_text("public async void IgnoredBuildArtifact() {}\n")
+    (cs_repo/"obj/Debug/net8.0/App.g.cs").write_text("public async void IgnoredGenerated() {}\n")
+    cs_json=json.loads(run(PY,cr_script,"--dir",cs_repo,"--files","--json"))
+    assert "csharp-dotnet.md" in cs_json["recommendedReferences"] and "security.md" in cs_json["recommendedReferences"]
+    assert "src/appsettings.Production.json" in cs_json["securitySignalFiles"]
+    cs_files={f["path"] for f in cs_json["changedFiles"]}
+    assert "bin/Debug/net8.0/Gen.cs" not in cs_files and "obj/Debug/net8.0/App.g.cs" not in cs_files
+    cs_hits=cs_json["prescanHits"]
+    cs_tags={h["scan"] for h in cs_hits}
+    assert {"cs_async_void","cs_sync_over_async","cs_sql_raw_interp","cs_unsafe_sec","cs_xss_raw_html","cs_httpclient_new"}<=cs_tags
+    # Safe parameterized FromSqlRaw("{0}") and non-task validation.Result and Razor @* comment must NOT trigger hits
+    assert sum(1 for h in cs_hits if h["scan"]=="cs_sql_raw_interp")==1
+    assert sum(1 for h in cs_hits if h["scan"]=="cs_sync_over_async")==1
+    assert sum(1 for h in cs_hits if h["scan"]=="cs_xss_raw_html")==1
+    test_hits=[h for h in cs_hits if h["file"]=="MyApp.Tests/OrderServiceTests.cs"]
+    assert test_hits and all(h["is_test"] is True for h in test_hits)
+    # Git diff test: removing [Authorize] must fire removed_guard
+    run("git","init","-q",cwd=cs_repo)
+    run("git","add","src/OrderController.cs",cwd=cs_repo)
+    run("git","-c","user.name=Demo","-c","user.email=demo@example.invalid","commit","-qm","init cs",cwd=cs_repo)
+    (cs_repo/"src/OrderController.cs").write_text(
+        "public class OrderController {\n"
+        "  public string Ping() => \"ok\";\n"
+        "}\n"
+    )
+    cs_diff=json.loads(run(PY,cr_script,"--dir",cs_repo,"--unstaged","--json"))
+    assert any(h["scan"]=="removed_guard" and "Authorize" in h["snippet"] for h in cs_diff["prescanHits"])
+    print("OK  code-review-prep v1.2.0 (--version, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
     print(run(PY,"tests/handoff.py").strip())
     print(run("sh","tools/step-budget/smoke-test.sh").strip())
     print("All checks passed. Client integration remains a separate test.")

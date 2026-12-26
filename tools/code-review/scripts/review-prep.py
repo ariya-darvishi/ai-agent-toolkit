@@ -4,7 +4,7 @@
 Uses Python standard library only (Python 3.9+). Never modifies repo files or calls any AI model.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 import argparse
 import base64
@@ -36,6 +36,15 @@ EXT_TO_REF = {
     ".cjs": "ts-js.md",
     ".go": "go.md",
     ".py": "python.md",
+    ".cs": "csharp-dotnet.md",
+    ".csx": "csharp-dotnet.md",
+    ".razor": "csharp-dotnet.md",
+    ".cshtml": "csharp-dotnet.md",
+    ".csproj": "csharp-dotnet.md",
+    ".props": "csharp-dotnet.md",
+    ".targets": "csharp-dotnet.md",
+    ".sln": "csharp-dotnet.md",
+    ".slnx": "csharp-dotnet.md",
     ".sql": "sql-infra.md",
     ".tf": "sql-infra.md",
 }
@@ -48,6 +57,12 @@ NAME_TO_REF = {
     "Cargo.toml": "rust.md",
     "go.mod": "go.md",
     "pyproject.toml": "python.md",
+    "global.json": "csharp-dotnet.md",
+    "Directory.Build.props": "csharp-dotnet.md",
+    "Directory.Build.targets": "csharp-dotnet.md",
+    "Directory.Packages.props": "csharp-dotnet.md",
+    "NuGet.Config": "csharp-dotnet.md",
+    "nuget.config": "csharp-dotnet.md",
     "Dockerfile": "sql-infra.md",
     "docker-compose.yml": "sql-infra.md",
     "docker-compose.yaml": "sql-infra.md",
@@ -61,6 +76,7 @@ PATH_TO_REF_RES = [
     (re.compile(r"(?:^|/)\.gitlab-ci\.ya?ml$", re.I), "sql-infra.md"),
     (re.compile(r"(?:^|/)Dockerfile(?:\.[^/]+)?$"), "sql-infra.md"),
     (re.compile(r"(?:^|/)migrations?/[^/]+\.sql$", re.I), "sql-infra.md"),
+    (re.compile(r"(?:^|/)appsettings(?:\.[^/]+)?\.json$", re.I), "csharp-dotnet.md"),
 ]
 
 IGNORED_LOCK_OR_GEN = (
@@ -74,11 +90,20 @@ IGNORED_LOCK_OR_GEN = (
     "go.sum",
     "Podfile.lock",
     "Package.resolved",
+    "packages.lock.json",
     ".min.js",
     ".min.css",
     ".map",
     ".pb.go",
+    ".g.cs",
+    ".g.i.cs",
+    ".Designer.cs",
+    ".designer.cs",
     ".generated.",
+    "bin/Debug/",
+    "bin/Release/",
+    "obj/Debug/",
+    "obj/Release/",
     "graphify-out/",
 )
 
@@ -96,12 +121,14 @@ IGNORED_WALK_DIRS = {
     "__pycache__",
     "Pods",
     "DerivedData",
+    "obj",
     "graphify-out",
 }
 
 METADATA_ONLY_FILES = re.compile(
     r"(?:^|/)(?:package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.toml|Cargo\.lock|"
     r"go\.mod|go\.sum|pyproject\.toml|poetry\.lock|uv\.lock|gradle\.properties|libs\.versions\.toml|"
+    r"packages\.lock\.json|Directory\.Packages\.props|global\.json|"
     r"CHANGELOG\.md|version\.txt|VERSION|build\.gradle(?:\.kts)?)$",
     re.I,
 )
@@ -110,12 +137,12 @@ SECURITY_PATH_RE = re.compile(
     r"(?i)(?:auth|login|oauth|jwt|session|token|rbac|perm|policy|security|crypto|secret|keychain|keystore|"
     r"billing|payment|checkout|refund|payout|ledger|webhook|stripe|paddle|money|wallet|"
     r"sql|migration|query|route|handler|controller|middleware|server|action|api|mcp|"
-    r"AndroidManifest\.xml|Info\.plist|webview|deeplink|cors|csrf|nginx|dockerfile|\.github/workflows|\.gitlab-ci)"
+    r"AndroidManifest\.xml|Info\.plist|appsettings(?:\.[^/]+)?\.json|webview|deeplink|cors|csrf|nginx|dockerfile|\.github/workflows|\.gitlab-ci)"
 )
 
 TEST_PATH_RE = re.compile(
-    r"(?i)(?:^|/)(?:test|tests|__tests__|androidTest|commonTest|androidHostTest|iosTest)/|"
-    r"(?:Test|_test|\.test|\.spec)\."
+    r"(?i:(?:^|/)(?:[\w.-]+\.)?(?:tests?|unittests?|integrationtests?|__tests__|androidTest|commonTest|androidHostTest|iosTest)/)|"
+    r"Tests?\.|(?i:(?:_tests?|\.tests?|\.specs?)\.)"
 )
 
 HASH_COMMENT_EXTS = {".py", ".yml", ".yaml", ".sh", ".toml", ".tf", ".conf"}
@@ -133,9 +160,10 @@ SECRET_PATTERNS = [
 REMOVED_GUARD_RE = re.compile(
     r"""\b(?:require_?auth|requireAuth|ensure_?auth|ensureAuth|verify_?token|verifyToken|verify_?jwt|verifyJwt|"""
     r"""verify_?signature|verifySignature|check_?permission|checkPermission|has_?role|hasRole|is_?admin|isAdmin|"""
-    r"""authorize|PreAuthorize|Secured|auth_?middleware|authMiddleware|withAuth|csrf|CSRF|"""
-    r"""timingSafeEqual|ConstantTimeCompare|compare_digest|constant_time_eq|rate_?limit|RateLimit|"""
-    r"""idempotency_?key|FOR\s+UPDATE)\b"""
+    r"""authorize|Authorize|RequireAuthorization|UseAuthorization|UseAuthentication|PreAuthorize|Secured|"""
+    r"""ValidateAntiForgeryToken|AutoValidateAntiforgeryToken|auth_?middleware|authMiddleware|withAuth|csrf|CSRF|"""
+    r"""timingSafeEqual|ConstantTimeCompare|FixedTimeEquals|compare_digest|constant_time_eq|"""
+    r"""rate_?limit|RateLimit|RequireRateLimiting|EnableRateLimiting|idempotency_?key|FOR\s+UPDATE)\b"""
 )
 
 LANG_SCANS = {
@@ -174,6 +202,22 @@ LANG_SCANS = {
         ("py_sql_fstring", re.compile(r"""execute\s*\(\s*f["']""")),
         ("py_bare_except", re.compile(r"^\s*except\s*:")),
         ("py_mutable_default", re.compile(r"^\s*(?:async\s+)?def\s+\w+\([^)]*=\s*(?:\[\]|\{\})")),
+    ],
+    "csharp-dotnet.md": [
+        ("cs_async_void", re.compile(r"\basync\s+void\b")),
+        ("cs_sync_over_async", re.compile(r"\.GetAwaiter\(\)\.GetResult\s*\(|\bTask\.Wait(?:All|Any)\s*\(|\)\.(?:Result\b|Wait\s*\()|(?i:task|async)\w*\.(?:Result\b|Wait\s*\()")),
+        ("cs_sql_raw_interp", re.compile(
+            r"""(?:FromSqlRaw|ExecuteSqlRaw(?:Async)?|SqlQueryRaw)\s*\(\s*(?:(?:\$@?|@\$)"|[^)]*\+)|"""
+            r"""(?:new\s+(?:Sql|Npgsql|MySql|Sqlite|Oracle)Command\s*\(|CommandText\s*=\s*)(?:(?:\$@?|@\$)"|[^;\n]*\+)"""
+        )),
+        ("cs_unsafe_sec", re.compile(
+            r"""\b(?:BinaryFormatter|SoapFormatter|NetDataContractSerializer|LosFormatter|ObjectStateFormatter)\b|"""
+            r"""TypeNameHandling\.(?:All|Auto|Objects|Arrays)\b|DangerousAcceptAnyServerCertificateValidator\b|"""
+            r"""ServerCertificateCustomValidationCallback\s*=[^;\n]*=>\s*true\b|DtdProcessing\.Parse\b|"""
+            r"""\bProcess\.Start\s*\(|\[AllowAnonymous\]"""
+        )),
+        ("cs_xss_raw_html", re.compile(r"@Html\.Raw\s*\(")),
+        ("cs_httpclient_new", re.compile(r"\bnew\s+HttpClient\s*\(")),
     ],
     "sql-infra.md": [
         ("sql_destructive", re.compile(r"\b(?:DROP\s+(?:TABLE|COLUMN|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b", re.I)),
@@ -450,7 +494,7 @@ def detect_ref_for_path(rel):
 def strip_line_comment(code, rel):
     """Strip pure/trailing comments for language scans without breaking URLs or Rust attributes."""
     s = code.lstrip()
-    if s.startswith(("//", "/*", "*", "<!--")):
+    if s.startswith(("//", "/*", "*", "<!--", "@*")):
         return ""
     p = Path(rel)
     ext = p.suffix.lower()

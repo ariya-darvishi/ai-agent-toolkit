@@ -14,12 +14,23 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
-| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.1.0` | `code-review/v1.1.0` | `code-review-prep --version` |
+| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[code-review/v1.2.0]` — 2026-12-26
+
+### Added
+- **First-class C# & .NET review support (`references/csharp-dotnet.md`):** Dedicated progressive-disclosure checklist covering ASP.NET Core, EF Core, Blazor/Razor, and Desktop/general .NET — including `async void`, `.Result`/`.Wait()`/`.GetAwaiter().GetResult()` deadlocks, `CancellationToken` propagation, `FromSqlRaw($"...")` SQL injection, `BinaryFormatter`/`TypeNameHandling` RCE, TLS bypass, `[Authorize]`/`[AllowAnonymous]`/CSRF/over-posting, `@Html.Raw` XSS, `new HttpClient()` socket exhaustion, captive `DbContext` lifetimes, `IDisposable`, EF Core N+1/client-eval, and `decimal` money math.
+- **Zero-token C# / .NET pre-scanner & triage rules in `code-review-prep`:**
+  - Auto-routes `.cs`, `.csx`, `.razor`, `.cshtml`, `.csproj`, `.props`, `.targets`, `.sln`, `.slnx`, `global.json`, `Directory.Build.*`, `Directory.Packages.props`, `NuGet.Config`, and `appsettings*.json` (with `appsettings*.json` also triggering `security.md`).
+  - Adds 6 high-signal deterministic scans (`cs_async_void`, `cs_sync_over_async`, `cs_sql_raw_interp`, `cs_unsafe_sec`, `cs_xss_raw_html`, `cs_httpclient_new`), Razor `@*` comment stripping, ASP.NET Core `removed_guard` detection (`[Authorize]`, `RequireAuthorization`, `UseAuthorization`, `UseAuthentication`, `ValidateAntiForgeryToken`, `FixedTimeEquals`, `RequireRateLimiting`), `.Tests/` & `*Tests.cs` test recognition, and `.NET` generated/artifact skips (`packages.lock.json`, `.g.cs`, `.Designer.cs`, `bin/Debug/`, `bin/Release/`, `obj/`).
+- Offline C# / .NET pre-scan, negative false-positive, artifact-skip, and deleted-`[Authorize]` tests in [`tests/check.py`](tests/check.py).
 
 ---
 

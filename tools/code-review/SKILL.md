@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Ultra-token-efficient, security-first code review for diffs, branches, PRs/MRs, or files across Android, Kotlin, Java, KMP (Android & iOS), Swift/iOS, Rust, TypeScript/JavaScript, Go, Python, SQL migrations, Docker, and CI/CD. Progressive disclosure, exact source-quote proof rules, deterministic A–F quality grading, and modern visual output.
+description: Ultra-token-efficient, security-first code review for diffs, branches, PRs/MRs, or files across Android, Kotlin, Java, KMP (Android & iOS), Swift/iOS, Rust, TypeScript/JavaScript, Go, Python, C#/.NET, SQL migrations, Docker, and CI/CD. Progressive disclosure, exact source-quote proof rules, deterministic A–F quality grading, and modern visual output.
 ---
 
 # Principal Code & Security Review
@@ -19,7 +19,7 @@ code-review-prep --base main
 - **Large diffs (`L`/`XL`):** Review strictly in risk order: **Security & `removed_guard` → SQL Migrations & Contracts → Domain/Concurrency → UI/Tests**.
 - **Renamed files & deleted guards:** Never report unchanged lines in renamed files; DO inspect every `[removed_guard]` hit (deleted auth, RBAC, signature, CSRF, or transaction checks).
 - **Project rules, architecture & ticket scope:** Read `.codereview.md`, `AGENTS.md`, and/or `CLAUDE.md` (if present, once; `.codereview.md` overrides overlapping review rules). Enforce documented architecture (`MVI`, `MVVM`, Modular, Hexagonal, Monolith), module boundaries, and ignore/out-of-scope rules (`review-prep` also auto-applies optional `.codereview.json` path/scan ignores). If a ticket/plan was provided, verify acceptance criteria and report sneaky scope creep.
-- **Optional static analysis (`--sarif` / `--sonar`):** Completely optional (zero penalty when unused). If the user passes local SARIF reports (`--sarif`, e.g., Semgrep, Detekt, Ruff, Clippy, ESLint, SonarQube) or opts into `--sonar`, verify every reported hit against source using the exact same `Confirmed` / `Safe` / `Needs Context` proof rule — never parrot unverified scanner noise.
+- **Optional static analysis (`--sarif` / `--sonar`):** Completely optional (zero penalty when unused). If the user passes local SARIF reports (`--sarif`, e.g., Semgrep, Roslyn, Detekt, Ruff, Clippy, ESLint, SonarQube) or opts into `--sonar`, verify every reported hit against source using the exact same `Confirmed` / `Safe` / `Needs Context` proof rule — never parrot unverified scanner noise.
 
 ## 2. Progressive Disclosure Router (Zero Wasted Tokens)
 **NEVER read unused reference files.** Load ONLY the matching `references/*.md` file(s) for languages/risks present in the diff (in ONE parallel turn):
@@ -30,6 +30,7 @@ code-review-prep --base main
 - `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, Next.js/React/Node → `references/ts-js.md`
 - `.go`, `go.mod` → `references/go.md`
 - `.py`, `pyproject.toml`, `requirements*.txt` → `references/python.md`
+- `.cs`, `.csx`, `.razor`, `.cshtml`, `.csproj`, `.props`, `.targets`, `.sln`, `.slnx`, `appsettings*.json` → `references/csharp-dotnet.md`
 - `.sql`, migrations, `Dockerfile*`, `compose*.yml`, `.github/workflows/*`, `.gitlab-ci.yml`, `nginx.conf`, `.tf` → `references/sql-infra.md`
 
 ## 3. Bounded Context, Cross-Layer Safety & Proof Rules
