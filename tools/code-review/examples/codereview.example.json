@@ -1,0 +1,15 @@
+{
+  "architecture": "multi-module-mvi",
+  "ignorePaths": [
+    "**/generated/**",
+    "app/src/debug/**",
+    "docs/**"
+  ],
+  "ignoreScans": [
+    "kt_physical_dir"
+  ],
+  "ignoreSecuritySignals": [
+    "fixtures/**"
+  ],
+  "extraRefs": []
+}
