@@ -4,6 +4,8 @@
 Uses Python standard library only (Python 3.9+). Never modifies repo files or calls any AI model.
 """
 
+__version__ = "1.0.0"
+
 import argparse
 from collections import Counter
 import fnmatch
@@ -979,6 +981,7 @@ def render_grade_card(res, st):
 
 def main():
     p = argparse.ArgumentParser(description="Zero-token code-review triage, pre-scanner, and deterministic quality grader.")
+    p.add_argument("-V", "--version", action="version", version=f"code-review-prep {__version__}")
     p.add_argument("--dir", default=".", help="Target repository or directory (default: .)")
     p.add_argument("--base", help="Base ref for branch diff (e.g. main, origin/main)")
     p.add_argument("--staged", action="store_true", help="Inspect staged changes only")

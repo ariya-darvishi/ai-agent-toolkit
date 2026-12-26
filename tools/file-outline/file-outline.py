@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Heuristic symbol index for Kotlin, Rust, TypeScript and JavaScript. Verify spans in source."""
 
+__version__ = "1.0.0"
+
 import argparse
 import os
 import re
@@ -320,6 +322,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Compact outline (signatures + line ranges) for large code files or directories."
     )
+    parser.add_argument("-V", "--version", action="version", version=f"file-outline {__version__}")
     parser.add_argument("paths", nargs="+", type=Path, help="One or more files or directories (.kt, .rs, .ts/.tsx, .js/.jsx)")
     parser.add_argument("--include-previews", action="store_true", help="Include @Preview functions")
     parser.add_argument("--max-depth", type=int, default=2, help="Max brace nesting depth to outline (default: 2)")

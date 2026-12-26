@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Local zero-token session-handoff helper. Uses Python stdlib only and never calls an AI model."""
+
+__version__ = "1.0.0"
 import argparse
 from datetime import datetime
 import hashlib
@@ -1560,6 +1562,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Local zero-token session checkpoint & handoff generator (.handoffs/<TS>-<slug>.md)."
     )
+    parser.add_argument("-V", "--version", action="version", version=f"session-handoff {__version__}")
     parser.add_argument("--dir", default=".", help="Workspace directory (default: current directory)")
     parser.add_argument("--repos", nargs="+", default=[], help="Additional repository directories to include in multi-repo snapshot")
     parser.add_argument("--slug", help="Short kebab-case slug for the filename")

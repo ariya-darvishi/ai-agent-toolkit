@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Local phased-plan helper. Uses the standard library and does not call a model."""
+
+__version__ = "1.0.0"
 import argparse
 import tempfile
 from datetime import datetime
@@ -845,6 +847,7 @@ def main():
     common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output JSON")
 
     parser = argparse.ArgumentParser(description="Local Phased-Planning CLI.", parents=[common])
+    parser.add_argument("-V", "--version", action="version", version=f"phased-plan {__version__}")
 
 
     sub = parser.add_subparsers(dest="cmd")

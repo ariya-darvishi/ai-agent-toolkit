@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Read-only local usage summary for supported JSONL variants. No model or billing API."""
+
+__version__ = "1.0.0"
 import argparse
 from collections import Counter
 from datetime import datetime
@@ -927,6 +929,7 @@ def health(a, st):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-V", "--version", action="version", version=f"session-monitor {__version__}")
     parser.add_argument("--agent", choices=("all", "auto", "agy", "agy-cli", "codex", "cursor", "claude"), default="auto")
     parser.add_argument("--sid", help="Select exactly one session by unique ID or prefix")
     parser.add_argument("--file", type=Path)

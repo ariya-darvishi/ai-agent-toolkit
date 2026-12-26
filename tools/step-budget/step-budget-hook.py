@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Advisory budget hook. Uses fresh transcript samples or counts local events. Never compacts a chat."""
 
+__version__ = "1.0.0"
+
 import argparse
 from datetime import datetime, timezone
 import json
@@ -1096,6 +1098,7 @@ def handle(args):
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser()
+    parser.add_argument("-V", "--version", action="version", version=f"step-budget-hook {__version__}")
     parser.add_argument("--agent", choices=["cursor", "agy", "codex", "claude"])
     parser.add_argument("--doctor", action="store_true")
     parser.add_argument("--reset", action="store_true")
