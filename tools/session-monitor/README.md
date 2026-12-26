@@ -59,6 +59,7 @@ session-monitor --file tests/fixtures/rollout-demo.jsonl --price 2.5,0.25,15
 | Switch | Values / Default | Description |
 | --- | --- | --- |
 | `-h`, `--help` | — | Show help message and exit. |
+| `-V`, `--version` | — | Print `session-monitor` version and exit. |
 | `--agent` | `auto` (default), `all`, `agy`, `agy-cli`, `codex`, `cursor`, `claude` | Filter transcript discovery or specify schema when using `--file`. |
 | `--sid SID` | Exact ID or unique prefix | Select exactly one session by unique ID or prefix (cannot combine with `--file`). |
 | `--file FILE` | File path | Inspect one specific JSONL transcript file (cannot combine with `--sid`). |

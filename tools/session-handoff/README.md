@@ -74,6 +74,7 @@ session-handoff [options]
 | Switch | Values / Default | Description |
 | --- | --- | --- |
 | `-h`, `--help` | — | Show help message and exit. |
+| `-V`, `--version` | — | Print `session-handoff` version and exit. |
 | `--dir DIR` | Path (default: `.`) | Exact workspace / Git repository root directory. |
 | `--repos DIR [DIR ...]` | One or more repo paths | Include additional repositories (branch, HEAD, dirty/untracked files, diff hunks) in one unified multi-repo handoff. |
 | `--agent` | `auto` (default), `agy`, `agy-cli`, `codex`, `cursor`, `claude` | Restrict transcript lookup to a specific client (cannot combine with `--no-transcript`). |

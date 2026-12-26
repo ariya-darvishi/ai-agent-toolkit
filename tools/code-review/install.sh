@@ -4,7 +4,7 @@
 set -eu
 
 BIN_DIR="${CODE_REVIEW_BIN_DIR:-$HOME/.local/bin}"
-REPO="${CODE_REVIEW_REPO:-}"
+REPO="${CODE_REVIEW_REPO:-ariya-darvishi/ai-agent-toolkit}"
 REF="${CODE_REVIEW_REF:-main}"
 FORCE=0
 CLIENTS=""
@@ -28,9 +28,11 @@ Examples:
   ./install.sh agy cursor claude
   ./install.sh --force all
 
-  # Online one-liner install (no clone required)
-  curl -fsSL https://raw.githubusercontent.com/<OWNER>/ai-agent-toolkit/main/tools/code-review/install.sh \
-    | sh -s -- --repo <OWNER>/ai-agent-toolkit agy cursor claude
+  # Online one-liner install (no clone required; optionally pin with --ref code-review/v1.0.0)
+  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
+    | sh -s -- agy cursor claude
+  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.0.0/tools/code-review/install.sh \
+    | sh -s -- --ref code-review/v1.0.0 agy cursor claude
 EOF
 }
 
@@ -98,7 +100,7 @@ trap cleanup EXIT INT TERM
 # Online mode: fetch GitHub tarball if local source files are not present
 if [ -z "$SRC_DIR" ]; then
   if [ -z "$REPO" ]; then
-    echo "Local code-review files not found. For online (curl | sh) installs, pass --repo <OWNER>/ai-agent-toolkit (or set CODE_REVIEW_REPO)." >&2
+    echo "Local code-review files not found. For online (curl | sh) installs, pass --repo ariya-darvishi/ai-agent-toolkit (or set CODE_REVIEW_REPO)." >&2
     exit 1
   fi
   TMP_DIR="$(mktemp -d)"

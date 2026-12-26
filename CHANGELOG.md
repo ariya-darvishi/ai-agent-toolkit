@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to **AI Agent Toolkit** and its individual tools are documented here.
+
+This monorepo follows **[Semantic Versioning](https://semver.org/)** with **independent per-tool Git tags** alongside umbrella toolkit releases:
+
+- **Toolkit suite releases:** `vX.Y.Z` (e.g. `v1.0.0`)
+- **Independent per-tool releases:** `<tool>/vX.Y.Z` (e.g. `code-review/v1.0.0`, `session-handoff/v1.0.0`) — lets you bump or pin a single tool (`--ref <tool>/vX.Y.Z`) without forcing version churn on unrelated tools.
+
+---
+
+## Release Matrix
+
+| Module | Current Version | Git Tag | CLI Check |
+| --- | :-: | --- | --- |
+| **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
+| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.0.0` | `code-review/v1.0.0` | `code-review-prep --version` |
+| [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
+| [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
+| [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
+| [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
+| [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[v1.0.0]` — 2026-12-26 (Initial Public Release)
+
+### Suite & Infrastructure
+- Unified POSIX `sh` installer ([`install.sh`](install.sh)) supporting local offline clones and remote `curl | sh` (`--only`, `--clients agy,cursor,codex,claude,all`, `--ref`, `--force`).
+- Cross-client project templates ([`templates/`](templates/README.md)) including `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.claude/rules/`, `.claude/settings.json`, `.cursor/rules/`, `.cursorignore`, and `.graphifyrc`.
+- Optional third-party setup helpers ([`integrations/`](integrations/README.md)) for `ripgrep`, `Graphify`, `RTK`, and `Context Mode MCP`.
+- Unified visual showcase ([`docs/SHOWCASE.md`](docs/SHOWCASE.md)), cross-tool user guide ([`docs/GUIDE.md`](docs/GUIDE.md)), and isolated offline test suite ([`tests/`](tests/README.md)).
+
+### `code-review/v1.0.0`
+- Progressive-disclosure security-first `code-review` Agent Skill with 8 on-demand language/stack checklists (OWASP/MASVS, Android/Kotlin/Java/KMP, Swift/iOS, Rust, TypeScript/JS/Next.js, Go, Python, SQL Migrations/Docker/CI).
+- Zero-token `code-review-prep` CLI (Python 3.9+ stdlib) with diff sizing (`S/M/L/XL`), untracked file scanning, deleted security guard (`removed_guard`) detection, `.codereview.json` filters, deterministic A–F Quality Grade (`--score`), `--version`, and standalone `install.sh`.
+- Supports `quick`, `standard`, and `deep` / `security` review modes plus `.codereview.md` / `AGENTS.md` / `CLAUDE.md` architecture customization (`Modular MVI`, `MVVM`, `Hexagonal`).
+
+### `file-outline/v1.0.0`
+- Zero-dependency heuristic structural outline generator for `.kt`, `.rs`, `.ts`, `.tsx`, `.js`, and `.jsx` supporting `Outline-First + Slice` discovery, `--include-previews`, `--max-depth`, `--ext`, and `--version`.
+
+### `phased-plan/v1.0.0`
+- Zero-dependency `phased-plan` CLI (`init`, `status`, `list`, `next`, `check`, `add-task`, `done`, `--version`) paired with the `phased-planning` Agent Skill (`Entry Anchors`, `Follow Pattern`, `Contract Parity`, horizontal slicing for 50–100+ file features) and practice demo plan.
+
+### `session-handoff/v1.0.0`
+- Zero-token workspace-verified checkpoint & cross-model resume generator across Antigravity, Claude Code CLI, Cursor, and Codex, with interactive `--sessions` / `--pick`, `--emergency` quota-exhaustion recovery (`--tail`, `--auto-plan`, `--repos`, secret-scanned `--with-patch`), `--sync-progress`, `--copy`, `--version`, and paired `session-handoff` Skill.
+
+### `session-monitor/v1.0.0`
+- Read-only local token, cache hit rate, compaction, MCP/tool spike attribution, `--today` partial/complete daily summary, explicit pricing estimates, `--health`, and `--version` across Antigravity App/CLI, Claude Code CLI (with streaming `message.id` deduplication & sidechain filtering), Codex, and Cursor, paired with the `session-monitor` Skill.
+
+### `step-budget/v1.0.0`
+- Fail-open advisory lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier escalation (`WATCH` → `COMPACT / WRAP UP` → `HANDOFF RECOMMENDED`), culprit tool/MCP attribution, per-turn cooldown, SQLite WAL state, `--doctor`, `--version`, per-client reset scripts, `config.py` generator, and 300K/1M context presets.

@@ -148,8 +148,13 @@ const payload = RefundRequestSchema.parse(await req.json());
 ### Option 2 — Online One-Liner (No Clone Required)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/<OWNER>/ai-agent-toolkit/main/tools/code-review/install.sh \
-  | sh -s -- --repo <OWNER>/ai-agent-toolkit agy cursor claude
+# Latest on main
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
+  | sh -s -- agy cursor claude
+
+# Or pin to a specific release tag (e.g. code-review/v1.0.0)
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/code-review/v1.0.0/tools/code-review/install.sh \
+  | sh -s -- --ref code-review/v1.0.0 agy cursor claude
 ```
 
 Override the CLI target directory with `CODE_REVIEW_BIN_DIR="$HOME/bin" sh install.sh --force agy cursor`, ensure `~/.local/bin` is in your `PATH`, and verify:
@@ -215,6 +220,7 @@ code-review-prep [options]
 | Switch | Values / Default | Description |
 | --- | --- | --- |
 | `-h`, `--help` | — | Show help message and exit. |
+| `-V`, `--version` | — | Print `code-review-prep` version and exit. |
 | `--dir DIR` | Path (default: `.`) | Target Git repository or directory (gracefully falls back to direct file mode outside Git). |
 | `--base REF` | Git ref (e.g. `main`, `origin/main`) | Diff branch changes using `<REF>...HEAD` (with rename detection `-M`). |
 | `--staged` | Flag | Inspect staged changes only (`git diff --cached`). |

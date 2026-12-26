@@ -3,7 +3,7 @@
 # Works BOTH from a local clone (`./install.sh`) AND online (`curl -fsSL ... | sh -s -- --repo OWNER/ai-agent-toolkit`).
 set -eu
 
-REPO="${AI_TOOLKIT_REPO:-}"
+REPO="${AI_TOOLKIT_REPO:-ariya-darvishi/ai-agent-toolkit}"
 REF="${AI_TOOLKIT_REF:-main}"
 ONLY="all"
 CLIENTS="agy cursor"
@@ -37,9 +37,11 @@ Examples:
   ./install.sh --only code-review --clients all --force
   ./install.sh --only session-handoff --clients claude
 
-  # Online one-liner install (no clone required)
-  curl -fsSL https://raw.githubusercontent.com/<OWNER>/ai-agent-toolkit/main/install.sh \
-    | sh -s -- --repo <OWNER>/ai-agent-toolkit --clients agy,cursor,claude
+  # Online one-liner install (no clone required; optionally pin a release tag with --ref v1.0.0)
+  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
+    | sh -s -- --clients agy,cursor,claude
+  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.0.0/install.sh \
+    | sh -s -- --ref v1.0.0 --clients agy,cursor,claude
 EOF
 }
 
@@ -103,7 +105,7 @@ trap cleanup EXIT INT TERM
 
 if [ -z "$ROOT_DIR" ]; then
   if [ -z "$REPO" ]; then
-    echo "Local ai-agent-toolkit files not found. For online (curl | sh) installs, pass --repo <OWNER>/ai-agent-toolkit (or set AI_TOOLKIT_REPO)." >&2
+    echo "Local ai-agent-toolkit files not found. For online (curl | sh) installs, pass --repo ariya-darvishi/ai-agent-toolkit (or set AI_TOOLKIT_REPO)." >&2
     exit 1
   fi
   TMP_DIR="$(mktemp -d)"

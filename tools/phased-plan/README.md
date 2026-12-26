@@ -60,6 +60,7 @@ phased-plan done 01-billing-refund 1 all --confirm-all
 | Switch | Values / Default | Description |
 | --- | --- | --- |
 | `-h`, `--help` | — | Show help message (for root CLI or the selected subcommand). |
+| `-V`, `--version` | — | Print `phased-plan` version and exit (root CLI). |
 | `--dir DIR` | Path (default: `.`) | Workspace root or `plans/` directory. |
 | `--json` | Flag | Output machine-readable JSON. |
 | `--color` / `--no-color` | Auto (TTY-aware; respects `NO_COLOR`) | Force or disable ANSI colored output. |

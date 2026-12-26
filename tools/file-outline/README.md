@@ -44,6 +44,7 @@ file-outline src/ui/HomeScreen.kt --no-color
 | --- | --- | --- |
 | `paths` | Required (one or more) | One or more source files or directories to outline (`.kt`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx`). |
 | `-h`, `--help` | — | Show help message and exit. |
+| `-V`, `--version` | — | Print `file-outline` version and exit. |
 | `--include-previews` | Flag (default: off) | Include Kotlin `@Preview` functions (skipped by default to keep output compact). |
 | `--max-depth MAX_DEPTH` | Integer (default: `2`) | Maximum brace nesting depth to outline. |
 | `--ext EXT` | Comma-separated list (default: all 6 supported) | Filter extensions in directory mode (e.g. `--ext .kt,.rs`). Must be a subset of `.kt`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx`. |

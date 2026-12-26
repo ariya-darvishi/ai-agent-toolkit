@@ -1,5 +1,10 @@
 # AI Agent Toolkit
 
+[![Release](https://img.shields.io/github/v/tag/ariya-darvishi/ai-agent-toolkit?filter=v*&label=release&color=0ea5e9)](https://github.com/ariya-darvishi/ai-agent-toolkit/tags)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B%20(code--review%203.9%2B)-3776ab.svg)](docs/GUIDE.md#prerequisites)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-14b8a6.svg)](#)
+
 A modular, zero-dependency suite of **6 local Python CLI utilities**, **4 Agent Skills**, **lifecycle budget hooks**, **project rule/ignore templates**, and **optional third-party setup helpers** built to make AI-assisted software engineering faster, safer, and drastically lower in token usage across **Antigravity (App & CLI)**, **Claude Code (CLI)**, **Cursor**, and **Codex**.
 
 > **100% Local & Zero External Dependencies:** Every custom Python tool in this repository uses Python's standard library only, never calls an AI model or billing API, and runs completely offline from your terminal. *(When an AI assistant invokes a CLI or you paste its output into chat, only that compact output enters model context.)*
@@ -164,14 +169,14 @@ Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_comman
 
 ### 1. Custom Python CLI Utilities (6 Zero-Dependency Tools in [`tools/`](tools/README.md))
 
-| CLI Tool | Source | Docs & Examples | What It Does | Python |
-| --- | --- | --- | --- | --- |
-| **`file-outline`** | [`tools/file-outline/file-outline.py`](tools/file-outline/file-outline.py) | [`tools/file-outline/README.md`](tools/file-outline/README.md) · [`examples/`](tools/file-outline/examples/) | Extracts declaration signatures and approximate line ranges for `.kt`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx` so agents read targeted slices instead of whole files. | 3.10+ |
-| **`session-monitor`** | [`tools/session-monitor/session-monitor.py`](tools/session-monitor/session-monitor.py) | [`tools/session-monitor/README.md`](tools/session-monitor/README.md) · [`examples/`](tools/session-monitor/examples/) | Read-only local usage audit across Claude Code CLI, Codex, Antigravity App, Antigravity CLI, and Cursor (context size, cache share, MCP/tool spikes, compactions, `--today` partial/complete totals, explicit API estimates, `--health`). | 3.10+ |
-| **`step-budget-hook.py`** | [`tools/step-budget/step-budget-hook.py`](tools/step-budget/step-budget-hook.py) | [`tools/step-budget/README.md`](tools/step-budget/README.md) · [`examples/`](tools/step-budget/examples/) | Advisory lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier escalation (`WATCH` → `COMPACT` → `HANDOFF`), culprit tool/MCP attribution, per-turn cooldown, spike/uncached detection, and `--doctor`. | 3.10+ |
-| **`session-handoff`** | [`tools/session-handoff/session-handoff.py`](tools/session-handoff/session-handoff.py) | [`tools/session-handoff/README.md`](tools/session-handoff/README.md) · [`examples/`](tools/session-handoff/examples/) | Workspace-verified Markdown checkpoints (`.handoffs/<TS>-<slug>.md`) with interactive `--pick` / `--sessions` browser, `--emergency` quota-exhaustion recovery, multi-repo snapshots, and cross-model Resume Prompts. | 3.10+ |
-| **`phased-plan`** | [`tools/phased-plan/phased-plan.py`](tools/phased-plan/phased-plan.py) | [`tools/phased-plan/README.md`](tools/phased-plan/README.md) · [`examples/`](tools/phased-plan/examples/) | Scaffolds multi-phase plans (`plan.md`, `progress.md`, `todos/phase-XX.md`), validates structure/line budgets/links (`check`), syncs checklists while preserving custom notes, and prints fresh-session prompts (`next --copy`). | 3.10+ |
-| **`code-review-prep`** | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`tools/code-review/README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
+| CLI Tool | Version Tag | Source | Docs & Examples | What It Does | Python |
+| --- | --- | --- | --- | --- | --- |
+| **`file-outline`** | `file-outline/v1.0.0` | [`tools/file-outline/file-outline.py`](tools/file-outline/file-outline.py) | [`README.md`](tools/file-outline/README.md) · [`examples/`](tools/file-outline/examples/) | Extracts declaration signatures and approximate line ranges for `.kt`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx` so agents read targeted slices instead of whole files. | 3.10+ |
+| **`session-monitor`** | `session-monitor/v1.0.0` | [`tools/session-monitor/session-monitor.py`](tools/session-monitor/session-monitor.py) | [`README.md`](tools/session-monitor/README.md) · [`examples/`](tools/session-monitor/examples/) | Read-only local usage audit across Antigravity App/CLI, Claude Code CLI, Codex, and Cursor (context size, cache share, MCP/tool spikes, compactions, `--today` partial/complete totals, explicit API estimates, `--health`). | 3.10+ |
+| **`step-budget-hook.py`** | `step-budget/v1.0.0` | [`tools/step-budget/step-budget-hook.py`](tools/step-budget/step-budget-hook.py) | [`README.md`](tools/step-budget/README.md) · [`examples/`](tools/step-budget/examples/) | Advisory lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier escalation (`WATCH` → `COMPACT` → `HANDOFF`), culprit tool/MCP attribution, per-turn cooldown, spike/uncached detection, and `--doctor`. | 3.10+ |
+| **`session-handoff`** | `session-handoff/v1.0.0` | [`tools/session-handoff/session-handoff.py`](tools/session-handoff/session-handoff.py) | [`README.md`](tools/session-handoff/README.md) · [`examples/`](tools/session-handoff/examples/) | Workspace-verified Markdown checkpoints (`.handoffs/<TS>-<slug>.md`) with interactive `--pick` / `--sessions` browser, `--emergency` quota-exhaustion recovery, multi-repo snapshots, and cross-model Resume Prompts. | 3.10+ |
+| **`phased-plan`** | `phased-plan/v1.0.0` | [`tools/phased-plan/phased-plan.py`](tools/phased-plan/phased-plan.py) | [`README.md`](tools/phased-plan/README.md) · [`examples/`](tools/phased-plan/examples/) | Scaffolds multi-phase plans (`plan.md`, `progress.md`, `todos/phase-XX.md`), validates structure/line budgets/links (`check`), syncs checklists while preserving custom notes, and prints fresh-session prompts (`next --copy`). | 3.10+ |
+| **`code-review-prep`** | `code-review/v1.0.0` | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
 
 ### 2. Reusable Agent Skills (4 Colocated Skills inside [`tools/`](tools/README.md))
 
@@ -214,7 +219,7 @@ See **[`tools/README.md`](tools/README.md)** for full skill installation paths a
 ### Option 1 — Local Clone (Recommended, Offline)
 
 ```sh
-git clone https://github.com/<OWNER>/ai-agent-toolkit.git
+git clone https://github.com/ariya-darvishi/ai-agent-toolkit.git
 cd ai-agent-toolkit
 
 # Install all 6 CLIs + 4 Skills for Antigravity and Cursor (default)
@@ -231,13 +236,13 @@ cd ai-agent-toolkit
 ### Option 2 — Online One-Liner (No Clone Required)
 
 ```sh
-# Full toolkit (Antigravity + Cursor + Claude Code)
-curl -fsSL https://raw.githubusercontent.com/<OWNER>/ai-agent-toolkit/main/install.sh \
-  | sh -s -- --repo <OWNER>/ai-agent-toolkit --clients agy,cursor,claude
+# Full toolkit (Antigravity + Cursor + Claude Code; optionally pin with --ref v1.0.0)
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
+  | sh -s -- --clients agy,cursor,claude
 
-# Or install ONLY the standalone `code-review` skill + `code-review-prep` CLI
-curl -fsSL https://raw.githubusercontent.com/<OWNER>/ai-agent-toolkit/main/tools/code-review/install.sh \
-  | sh -s -- --repo <OWNER>/ai-agent-toolkit agy cursor claude
+# Or install ONLY standalone `code-review` (optionally pin with --ref code-review/v1.0.0)
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
+  | sh -s -- agy cursor claude
 ```
 
 ### Add Binaries to `PATH` & Verify
@@ -263,12 +268,12 @@ Merge the printed JSON entry into your client's hook configuration (for Claude C
 
 ## Quick CLI Switches Cheat Sheet
 
-- **`file-outline`:** `<paths...>`, `--include-previews`, `--max-depth N`, `--ext .kt,.rs`, `--color`, `--no-color` ([full docs](tools/file-outline/README.md))
-- **`session-monitor`:** `--agent {auto,all,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--file PATH`, `--recent [N]`, `--today`, `--health`, `--pricing PATH`, `--price IN,CACHED,OUT`, `--by-model`, `--soft-tokens N`, `--hard-tokens N`, `--json`, `--color`/`--no-color` ([full docs](tools/session-monitor/README.md))
-- **`step-budget-hook.py`:** `--agent {cursor,agy,codex,claude}`, `--doctor`, `--reset`, `--soft N`, `--hard N`, `--soft-tokens N`, `--hard-tokens N`, `--critical-tokens N`, `--repeat-tokens N`, `--cooldown-steps N`, `--cursor-mode {ask,deny,post}`, `--color`/`--no-color` ([full docs](tools/step-budget/README.md))
-- **`session-handoff`:** `--dir DIR`, `--repos DIR...`, `--agent {auto,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--sessions [N]`, `--pick`, `--emergency`, `--tail N`, `--note TEXT`, `--with-patch`, `--auto-plan`, `--allow-unverified-workspace`, `--no-transcript`, `--slug`, `--title`, `--goal`, `--done`, `--todo`/`--next`, `--blocker`, `--verify`, `--model`, `--plan`, `--sync-progress`, `--dry-run`, `--list [N]`, `--latest`, `--resume`, `--copy`, `--json`, `--color`/`--no-color` ([full docs](tools/session-handoff/README.md))
-- **`phased-plan`:** Common `--dir`, `--json`, `--color`/`--no-color` · Subcommands: `init <slug>`, `status [slug]`, `list`, `next [slug] [--copy|--raw]`, `check [slug]`, `add-task <slug> <phase> <task> [--sync-next]`, `done <slug> <phase> <task> [--undo|--confirm-all|--sync-next]` ([full docs](tools/phased-plan/README.md))
-- **`code-review-prep`:** `--dir DIR`, `--base REF`, `--staged`, `--unstaged`, `--files`, `--paths [PATHS...]`, `--config PATH`, `--no-config`, `--score JSON`, `--blockers JSON`, `--majors JSON`, `--minors JSON`, `--block-release`, `--json`, `--color`/`--no-color` ([full docs](tools/code-review/README.md))
+- **`file-outline`:** `<paths...>`, `-V`/`--version`, `--include-previews`, `--max-depth N`, `--ext .kt,.rs`, `--color`, `--no-color` ([full docs](tools/file-outline/README.md))
+- **`session-monitor`:** `-V`/`--version`, `--agent {auto,all,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--file PATH`, `--recent [N]`, `--today`, `--health`, `--pricing PATH`, `--price IN,CACHED,OUT`, `--by-model`, `--soft-tokens N`, `--hard-tokens N`, `--json`, `--color`/`--no-color` ([full docs](tools/session-monitor/README.md))
+- **`step-budget-hook.py`:** `-V`/`--version`, `--agent {cursor,agy,codex,claude}`, `--doctor`, `--reset`, `--soft N`, `--hard N`, `--soft-tokens N`, `--hard-tokens N`, `--critical-tokens N`, `--repeat-tokens N`, `--cooldown-steps N`, `--cursor-mode {ask,deny,post}`, `--color`/`--no-color` ([full docs](tools/step-budget/README.md))
+- **`session-handoff`:** `-V`/`--version`, `--dir DIR`, `--repos DIR...`, `--agent {auto,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--sessions [N]`, `--pick`, `--emergency`, `--tail N`, `--note TEXT`, `--with-patch`, `--auto-plan`, `--allow-unverified-workspace`, `--no-transcript`, `--slug`, `--title`, `--goal`, `--done`, `--todo`/`--next`, `--blocker`, `--verify`, `--model`, `--plan`, `--sync-progress`, `--dry-run`, `--list [N]`, `--latest`, `--resume`, `--copy`, `--json`, `--color`/`--no-color` ([full docs](tools/session-handoff/README.md))
+- **`phased-plan`:** `-V`/`--version` · Common `--dir`, `--json`, `--color`/`--no-color` · Subcommands: `init <slug>`, `status [slug]`, `list`, `next [slug] [--copy|--raw]`, `check [slug]`, `add-task <slug> <phase> <task> [--sync-next]`, `done <slug> <phase> <task> [--undo|--confirm-all|--sync-next]` ([full docs](tools/phased-plan/README.md))
+- **`code-review-prep`:** `-V`/`--version`, `--dir DIR`, `--base REF`, `--staged`, `--unstaged`, `--files`, `--paths [PATHS...]`, `--config PATH`, `--no-config`, `--score JSON`, `--blockers JSON`, `--majors JSON`, `--minors JSON`, `--block-release`, `--json`, `--color`/`--no-color` ([full docs](tools/code-review/README.md))
 
 ---
 
@@ -277,6 +282,7 @@ Merge the printed JSON entry into your client's hook configuration (for Claude C
 ```text
 ai-agent-toolkit/
 ├── README.md                    # Master overview, visual showcase & quick start (this file)
+├── CHANGELOG.md                 # SemVer release history & per-tool tag matrix
 ├── AGENTS.md                    # Repository working agreement & code-review rules
 ├── CLAUDE.md                    # Claude Code entry point (imports @AGENTS.md)
 ├── install.sh                   # Unified installer (all modules, local clone OR curl | sh)

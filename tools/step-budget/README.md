@@ -76,6 +76,7 @@ step-budget-hook.py [options]
 | Switch | Values / Default | Description |
 | --- | --- | --- |
 | `-h`, `--help` | — | Show help message and exit. |
+| `-V`, `--version` | — | Print `step-budget-hook` version and exit. |
 | `--agent` | `cursor`, `agy`, `codex`, `claude` (required unless `--doctor`) | Target client payload/response protocol (`preToolUse` for Cursor, `PreInvocation` for Antigravity, `PostToolUse` for Codex & Claude Code — Claude Code receives both terminal `systemMessage` and `hookSpecificOutput.additionalContext`). |
 | `--doctor` | Flag | Print state directory, SQLite WAL status, per-agent session stats, recent `errors.log` entries, and error streak state, then exit. |
 | `--reset` | Flag | Clear stored event count and token alert state for the session ID supplied on stdin (used by `reset-*.sh`). |

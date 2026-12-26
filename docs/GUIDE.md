@@ -43,11 +43,15 @@ From a local clone:
 ./install.sh --only code-review --clients claude --force
 ```
 
-Or online via `curl | sh` (no clone required):
+Or online via `curl | sh` (no clone required; optionally pin any release tag with `--ref v1.0.0`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/<OWNER>/ai-agent-toolkit/main/install.sh \
-  | sh -s -- --repo <OWNER>/ai-agent-toolkit --clients agy,cursor,claude
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
+  | sh -s -- --clients agy,cursor,claude
+
+# Pin to a specific release tag:
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.0.0/install.sh \
+  | sh -s -- --ref v1.0.0 --clients agy,cursor,claude
 ```
 
 Add both bin directories to your shell `PATH` (persist in `~/.zshrc` or `~/.bashrc`) and verify:
