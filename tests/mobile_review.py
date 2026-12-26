@@ -30,13 +30,15 @@ def main():
             return p.stdout
 
         # 0. Version, missing-dir guard & offline terminal --checklist
-        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.2.1"
+        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.3.1"
         run(PY, SCRIPT, "--dir", home / "does-not-exist", expect_rc=1)
         chk = run(PY, SCRIPT, "--checklist", "icons")
         assert "Parameter-to-Icon Decision Matrix" in chk and "RTL Mirroring" in chk
         assert "Skiko iOS" in run(PY, SCRIPT, "--checklist", "motion")
         assert "Migration Safety" in run(PY, SCRIPT, "--checklist", "database")
         assert "Exhaustive Per-Screen" in run(PY, SCRIPT, "--checklist", "states-lists")
+        assert "R8 / ProGuard" in run(PY, SCRIPT, "--checklist", "release-binary")
+        assert "Real-Device" in run(PY, SCRIPT, "--checklist", "testing-qa") or "RISK_REGISTER" in run(PY, SCRIPT, "--checklist", "testing-qa")
 
         # 1. Topology 1: Pure Kotlin Android (Compose + Manifest + Persian RTL + Icons + Components)
         kt_app = home / "kotlin-android-app"
@@ -426,11 +428,43 @@ def main():
         assert rt_data["externalReports"]["runTools"][0]["status"] == "ok"
         assert any(f["rule"] == "mock-secret" for f in rt_data["externalReports"]["findings"])
 
+        # 6b. Release binary hardening (`release-binary`) & Testing/QA gate (`testing-qa`)
+        rel_app = home / "release-hardening-app"
+        (rel_app / "app/src/main/kotlin/demo").mkdir(parents=True)
+        (rel_app / "iosApp/iosApp.xcodeproj").mkdir(parents=True)
+        (rel_app / "app/build.gradle.kts").write_text(
+            'plugins { id("com.android.application") }\n'
+            'android { buildTypes { release { isMinifyEnabled = true } } }\n',
+            encoding="utf-8",
+        )
+        (rel_app / "app/proguard-rules.pro").write_text(
+            "-dontobfuscate\n-keep class com.demo.** { *; }\n",
+            encoding="utf-8",
+        )
+        (rel_app / "iosApp/iosApp.xcodeproj/project.pbxproj").write_text(
+            '0123456789ABCDEF01234567 /* Release */ = {\n'
+            '  isa = XCBuildConfiguration;\n'
+            '  buildSettings = {\n'
+            '    COPY_PHASE_STRIP = YES;\n'
+            '    DEBUG_INFORMATION_FORMAT = dwarf;\n'
+            '  };\n'
+            '  name = Release;\n'
+            '};\n',
+            encoding="utf-8",
+        )
+        (rel_app / "app/src/main/kotlin/demo/Main.kt").write_text("package demo\nfun main() {}\n", encoding="utf-8")
+        rel_res = json.loads(run(PY, SCRIPT, "--dir", rel_app, "--focus", "release-binary,testing-qa", "--json"))
+        rel_rules = {f["rule"] for f in rel_res["findings"]}
+        assert "r8_dontobfuscate" in rel_rules
+        assert "ios_release_copy_phase_strip_on" in rel_rules
+        assert "ios_release_no_dsym" in rel_rules
+        assert "qa_no_unit_tests" in rel_rules
+
         # 7. Standalone `cli`-only install (no AI agents) + root `--clients cli` + full 4-client install
         run("sh", "install.sh", "--only", "mobile-app-review", "--clients", "cli")
         cli_bin = home / ".local/bin/mobile-review-prep"
         assert cli_bin.exists()
-        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.2.1"
+        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.3.1"
         assert "RTL Mirroring" in run(str(cli_bin), "--checklist", "icons")
         assert not (home / ".gemini/config/skills/mobile-app-review").exists()
         assert not (home / ".cursor/skills/mobile-app-review").exists()
@@ -443,10 +477,10 @@ def main():
             home / ".claude/skills/mobile-app-review",
         ):
             assert (skill_root / "SKILL.md").is_file()
-            assert len(list((skill_root / "references").glob("*.md"))) == 15
+            assert len(list((skill_root / "references").glob("*.md"))) == 17
             assert (skill_root / "scripts/mobile-review-prep.py").is_file()
 
-        print("OK  mobile-app-review v1.2.1 (4 topologies, 15 modules, --auto-reports, ComposeMetrics/Gitleaks/Trivy/MobSF, --doctor, --run-tools, parity, symlink & missing-dir guards)")
+        print("OK  mobile-app-review v1.3.1 (4 topologies, 17 modules incl. release-binary & testing-qa, --auto-reports, ComposeMetrics/Gitleaks/Trivy/MobSF, --doctor, --run-tools, parity, symlink & missing-dir guards)")
 
 
 if __name__ == "__main__":

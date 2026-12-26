@@ -1,6 +1,6 @@
 # Mobile App Review Skill & Standalone 360° CLI (`mobile-app-review` / `mobile-review-prep`)
 
-A zero-dependency, offline **360° Mobile App Review CLI** (`mobile-review-prep`) paired with a Progressive-Disclosure **Agent Skill** (`mobile-app-review`) covering **15 modular audit domains** across **all 4 native and cross-platform mobile topologies**:
+A zero-dependency, offline **360° Mobile App Review CLI** (`mobile-review-prep`) paired with a Progressive-Disclosure **Agent Skill** (`mobile-app-review`) covering **17 modular audit domains** across **all 4 native and cross-platform mobile topologies**:
 
 1. **Kotlin Android** (`Jetpack Compose`, `Android Views XML`, `Gradle`, `AndroidManifest.xml`, `Room`)
 2. **Swift iOS** (`SwiftUI`, `UIKit`, `Xcode`, `Info.plist`, `PrivacyInfo.xcprivacy`, `CoreData`/`SwiftData`)
@@ -105,7 +105,7 @@ Works **100% standalone in any plain terminal or CI/CD pipeline (zero AI agent r
 
 ---
 
-## 15 Modular Domains (`--focus`) — Call Any Single Domain or Combine Freely
+## 17 Modular Domains (`--focus`) — Call Any Single Domain or Combine Freely
 
 Progressive Disclosure ensures zero wasted tokens: invoking `--focus icons` or `--focus motion` scans **only** that module and loads **only** its single matching `references/*.md` file.
 
@@ -124,28 +124,32 @@ Progressive Disclosure ensures zero wasted tokens: invoking `--focus icons` or `
 | 11 | `chaos` | [`references/11-realworld-device-chaos.md`](references/11-realworld-device-chaos.md) | Compact/Foldable/Low-RAM matrix, 2G/Captive Portal/offline, Process Death, permission revocation |
 | 12 | `states-lists` | [`references/13-states-shimmers-lists-paging.md`](references/13-states-shimmers-lists-paging.md) | Exhaustive Screen & Sheet state matrix (Load/Shimmer/Empty/Error/Offline/PTR/Retry), LazyColumn/Paging, 120Hz iOS |
 | 13 | `motion` | [`references/14-animations-jank-motion.md`](references/14-animations-jank-motion.md) | Shimmer engine, Composition/Layout/Draw phases, Skiko iOS `InfiniteTransition` battery leaks, RTL transitions, Reduce Motion, Predictive Back & Motion Roadmap |
-| 14 | `database` | [`references/15-database-tables-migrations.md`](references/15-database-tables-migrations.md) | Local DB tables, PK/FK/indices, money/blob safety, Room/SQLDelight/CoreData/SwiftData migrations & WAL |
+| 14 | `database` | [`references/15-database-tables-migrations.md`](references/15-database-tables-migrations.md) | Local DB tables, PK/FK/indices, money/blob safety, Room/SQLDelight/CoreData/SwiftData migrations, KMP lockstep & pre-store `v1` reset |
+| 15 | `release-binary` | [`references/16-release-binary-packaging.md`](references/16-release-binary-packaging.md) | Android R8/ProGuard & `consumer-rules.pro`, iOS Release strip & `dSYM`, KMP Release framework link, Release entitlements/AdMob/SPKI guards |
+| 16 | `testing-qa` | [`references/17-testing-architecture-and-device-qa.md`](references/17-testing-architecture-and-device-qa.md) | Unit/migration/snapshot/Konsist test depth, anti-weakening checks, Real-Device Release QA (`RISK_REGISTER.md`, `CRASH_SCENARIOS.md`) |
 | + | `parity` | [`references/12-cross-platform-parity.md`](references/12-cross-platform-parity.md) | Android ↔ iOS parity (analytics, l10n, deep links, permissions, feature flags, UI) — KMP & Skip aware |
 
 ### Team Presets (`--mode`)
 - `quick` — `engineering, security-store, performance, database, a11y-rtl`
-- `tech` — `engineering, security-store, performance, states-lists, database, chaos`
+- `tech` — `engineering, security-store, performance, states-lists, database, chaos, testing-qa`
 - `design` — `ui-ux, components, icons, motion, states-lists, a11y-rtl`
 - `growth` — `product, marketing, psychology`
-- `release` — `security-store, performance, states-lists, database, marketing, chaos`
+- `release` — `security-store, performance, states-lists, database, marketing, chaos, release-binary, testing-qa`
 - `parity` — `parity` (Android ↔ iOS)
-- `full` *(default)* — All 14 core domains (+ `parity` automatically when both Android & iOS targets exist)
+- `full` *(default)* — All 16 core domains (+ `parity` automatically when both Android & iOS targets exist)
 
 ---
 
 ## Token Cost & Coverage Matrix (0-Token Terminal CLI vs. AI Agent)
 
-Running `mobile-review-prep` directly in your terminal or CI consumes **0 AI tokens across all 15 modules** (100% local, offline, stdlib-only). The difference across modules is how much of the audit is already completed deterministically at 0 tokens versus what benefits from an AI agent (code reasoning or visual screenshot review):
+Running `mobile-review-prep` directly in your terminal or CI consumes **0 AI tokens across all 17 modules** (100% local, offline, stdlib-only). The difference across modules is how much of the audit is already completed deterministically at 0 tokens versus what benefits from an AI agent (code reasoning or visual screenshot review):
 
 ### Tier 1 — Static-Heavy (High Coverage at **0 Tokens** in Terminal; AI Optional for Deep Refactoring)
 | Module | 0-Token Terminal CLI Coverage | AI Agent Value-Add (Low Tokens) |
 | --- | --- | --- |
-| **`database`** | Full table & migration inventory, `exportSchema=false`, unindexed foreign keys, `Float`/`Double`/`REAL` money columns, `ALTER TABLE ADD COLUMN NOT NULL` without `DEFAULT`, `allowMainThreadQueries`, `fallbackToDestructiveMigration`, media BLOBs, SwiftData `VersionedSchema`, SQLDelight `verifyMigrations` | SQL migration edge-case logic, sync/conflict strategy & encryption design |
+| **`release-binary`** | `.pro` & `.pbxproj` / `.xcconfig` scans: R8 minify/shrink off, blanket `-keep`, `-dontobfuscate`, obsolete `retrofit2.*` rules, missing `SourceFile,LineNumberTable`, iOS `COPY_PHASE_STRIP=YES`, missing `dwarf-with-dsym`, missing Release strip/`-O` flags, Release `aps-environment=development`, AdMob test IDs | Per-module `consumer-rules.pro` tightening & archive/dSYM verification walkthrough |
+| **`testing-qa`** | Test pyramid inventory (unit/`androidHostTest`/arch/migration/snapshot tests), `@Ignore`/`@Disabled`/`XCTSkip` flags, missing migration tests when migrations exist, `RISK_REGISTER.md` & `CRASH_SCENARIOS.md` discovery | Test quality, anti-weakening diff audit & real-device Release QA playbook |
+| **`database`** | Full table & migration inventory, `exportSchema=false`, unindexed foreign keys, `Float`/`Double`/`REAL` money columns, `ALTER TABLE ADD COLUMN NOT NULL` without `DEFAULT`, `allowMainThreadQueries`, `fallbackToDestructiveMigration`, media BLOBs, KMP Android↔iOS Room migration lockstep drift, SwiftData `VersionedSchema`, SQLDelight `verifyMigrations` | SQL migration edge-case logic, pre-store `v1` reset FTS5/PRAGMA safety & encryption design |
 | **`parity`** | Automated Android ↔ iOS diff for analytics naming drift, missing localization keys, deep-link mismatches, permissions & feature flags (KMP & Skip aware) | Side-by-side visual parity review of paired Android & iOS screenshots |
 | **`security-store`** | Cleartext traffic, ATS exceptions, `debuggable`, `exported` without permission, hardcoded secrets, `UserDefaults`/`SharedPreferences` secrets, `PrivacyInfo.xcprivacy`, `FLAG_SECURE`, Sign in with Apple, Restore Purchases, Account Deletion, `targetSdk` | Full threat modeling, Biometric `CryptoObject` verification & WebView origin auditing |
 | **`engineering`** | `GlobalScope`, `runBlocking`, `!!`, swallowed `CancellationException`, KMP `commonMain` purity, `expect`/`actual`, Swift-Android unguarded iOS imports, `DispatchSemaphore.wait`, `@ObservedObject` init traps | Deep concurrency race conditions, architecture boundaries & test quality |

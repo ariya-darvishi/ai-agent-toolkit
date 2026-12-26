@@ -6,7 +6,7 @@ zero-token pre-scanner & deterministic grader for the `mobile-app-review` Agent 
 Python 3.9+ standard library only. Strictly offline & read-only.
 """
 
-__version__ = "1.2.1"
+__version__ = "1.3.1"
 
 import argparse
 from collections import Counter, defaultdict
@@ -109,6 +109,18 @@ FOCUS_MODULES = {
         "weight": 8,
         "title": "Database Tables & Migrations",
     },
+    "release-binary": {
+        "ref": "16-release-binary-packaging.md",
+        "team": "security_store",
+        "weight": 9,
+        "title": "Release Binary & Packaging (R8 / iOS Strip)",
+    },
+    "testing-qa": {
+        "ref": "17-testing-architecture-and-device-qa.md",
+        "team": "engineering",
+        "weight": 8,
+        "title": "Testing, Arch Guards & Device QA",
+    },
     "parity": {
         "ref": "12-cross-platform-parity.md",
         "team": "product_growth",
@@ -128,10 +140,10 @@ TEAM_LABELS = {
 
 PRESET_MODES = {
     "quick": ["engineering", "security-store", "performance", "database", "a11y-rtl"],
-    "tech": ["engineering", "security-store", "performance", "states-lists", "database", "chaos"],
+    "tech": ["engineering", "security-store", "performance", "states-lists", "database", "chaos", "testing-qa"],
     "design": ["ui-ux", "components", "icons", "motion", "states-lists", "a11y-rtl"],
     "growth": ["product", "marketing", "psychology"],
-    "release": ["security-store", "performance", "states-lists", "database", "marketing", "chaos"],
+    "release": ["security-store", "performance", "states-lists", "database", "marketing", "chaos", "release-binary", "testing-qa"],
     "parity": ["parity"],
     "full": [m for m in MODULE_ORDER if m != "parity"],
 }
@@ -164,7 +176,7 @@ IGNORED_DIRS = {
     ".handoffs",
 }
 
-SOURCE_EXTS = {".kt", ".kts", ".java", ".swift", ".m", ".mm", ".h", ".xml", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements", ".yml", ".yaml", ".env", ".json", ".gradle", ".sq", ".sqm", ".sql"}
+SOURCE_EXTS = {".kt", ".kts", ".java", ".swift", ".m", ".mm", ".h", ".xml", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements", ".yml", ".yaml", ".env", ".json", ".gradle", ".sq", ".sqm", ".sql", ".pro", ".pbxproj", ".xcconfig"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_SCAN_BYTES = 512 * 1024
 MAX_REPORT_BYTES = 20 * 1024 * 1024
@@ -296,7 +308,7 @@ def is_ignored_path(rel_posix, ignore_globs):
 def is_test_path(rel_posix):
     low = rel_posix.lower()
     parts = set(low.split("/"))
-    if parts & {"test", "tests", "androidtest", "commontest", "iostest", "uitests", "unittests", "fixtures", "mocks"}:
+    if parts & {"test", "tests", "androidtest", "androidhosttest", "androidunittest", "commontest", "iostest", "uitests", "unittests", "fixtures", "mocks"}:
         return True
     name = Path(low).name
     return any(name.endswith(s) for s in ("test.kt", "tests.kt", "spec.kt", "test.swift", "tests.swift", "spec.swift", "test.java"))
@@ -364,6 +376,12 @@ def walk_project_files(root, path_filters=None, ignore_globs=None):
             if d.endswith(".xcodeproj") or d.endswith(".xcworkspace"):
                 rel_m = d_path.relative_to(root).as_posix()
                 files.append((d_path, rel_m))
+                if d.endswith(".xcodeproj"):
+                    pbx = d_path / "project.pbxproj"
+                    if pbx.is_file() and not pbx.is_symlink() and _is_within_root(pbx, root):
+                        rel_pbx = pbx.relative_to(root).as_posix()
+                        if not is_ignored_path(rel_pbx, ignore_globs):
+                            files.append((pbx, rel_pbx))
             else:
                 next_dns.append(d)
         dns[:] = next_dns
@@ -580,9 +598,9 @@ def classify_file_role(rel_posix, topo, hint_platform=None):
     if hint_platform in ("android", "ios"):
         return hint_platform
     ext = Path(low).suffix
-    if ext in (".kt", ".java", ".gradle", ".kts") or rel_posix.endswith("AndroidManifest.xml"):
+    if ext in (".kt", ".java", ".gradle", ".kts", ".pro") or rel_posix.endswith("AndroidManifest.xml"):
         return "android"
-    if ext in (".swift", ".m", ".mm", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements"):
+    if ext in (".swift", ".m", ".mm", ".plist", ".xcprivacy", ".strings", ".xcstrings", ".entitlements", ".pbxproj", ".xcconfig"):
         if "swift-android" in topo["codeStacks"] and "/ios/" not in low and not rel_posix.endswith(("Info.plist", "PrivacyInfo.xcprivacy")):
             return "swift_shared"
         return "ios"
@@ -639,6 +657,23 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
         "has_swiftdata_versioned_schema": False,
         "has_sqldelight": False,
         "has_sqldelight_verify": False,
+        "uses_ktor": False,
+        "uses_retrofit": False,
+        "proguard_retrofit_hits": [],
+        "proguard_app_files": [],
+        "has_proguard_line_numbers": False,
+        "room_android_mig_versions": set(),
+        "room_ios_mig_versions": set(),
+        "analytics_interfaces": {},
+        "qa_inventory": {
+            "unitTests": 0,
+            "archTests": 0,
+            "migrationTests": 0,
+            "snapshotTests": 0,
+            "disabledTests": 0,
+            "riskRegister": None,
+            "crashScenarios": None,
+        },
     }
 
     def add_finding(rule, module, severity, file_rel, line, snippet, fix, platform=None, is_test=False):
@@ -679,12 +714,37 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                 if (bn.startswith("ic_") or "icon" in bn) and "launcher" not in bn and "appicon" not in low and "mipmap" not in low and not is_test:
                     agg["icon_png_files"].append(rel_disp)
 
+            # QA documentation discovery (RISK_REGISTER.md / CRASH_SCENARIOS.md)
+            if ext == ".md":
+                bn_md = name.lower()
+                if bn_md == "risk_register.md" and not agg["qa_inventory"]["riskRegister"]:
+                    agg["qa_inventory"]["riskRegister"] = rel_disp
+                elif bn_md == "crash_scenarios.md" and not agg["qa_inventory"]["crashScenarios"]:
+                    agg["qa_inventory"]["crashScenarios"] = rel_disp
+                continue
+
             if ext not in SOURCE_EXTS or not fp.is_file():
                 continue
             text = read_text_safe(fp)
             if not text:
                 continue
             lines = text.splitlines()
+
+            # --- Test & Architecture Guard Inventory (`testing-qa`) ---
+            if is_test and ext in (".kt", ".java", ".swift"):
+                agg["qa_inventory"]["unitTests"] += 1
+                if re.search(r"konsist|archunit|architecture", low):
+                    agg["qa_inventory"]["archTests"] += 1
+                if re.search(r"migration|freshinstall.*schema|room.*schema", low):
+                    agg["qa_inventory"]["migrationTests"] += 1
+                if re.search(r"snapshot|roborazzi|paparazzi", low):
+                    agg["qa_inventory"]["snapshotTests"] += 1
+                if "testing-qa" in active:
+                    for t_idx, t_raw in enumerate(lines, 1):
+                        t_ln = strip_line_comment(t_raw, ext)
+                        if re.search(r"@Ignore\b|@Disabled\b|\bXCTSkip\s*\(", t_ln):
+                            agg["qa_inventory"]["disabledTests"] += 1
+                            add_finding("qa_disabled_test", "testing-qa", "P3", rel_disp, t_idx, t_ln, "Re-enable skipped/ignored test or track with an explicit issue link instead of leaving dead tests", role, is_test=False)
 
             # --- Cross-file signal collection ---
             if re.search(r"ASAuthorizationAppleID|SignInWithAppleButton", text):
@@ -718,6 +778,16 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                 if "verifyMigrations" in text:
                     agg["has_sqldelight_verify"] = True
 
+            # --- ProGuard / R8 rule files (.pro) ---
+            if ext == ".pro" and ("release-binary" in active) and not is_test:
+                _scan_proguard_file(text, rel_disp, active, add_finding, agg)
+                continue
+
+            # --- Xcode project / xcconfig Release binary hardening (.pbxproj / .xcconfig) ---
+            if ext in (".pbxproj", ".xcconfig") and ("release-binary" in active) and not is_test:
+                _scan_ios_release_build_config(text, rel_disp, ext, add_finding)
+                continue
+
             # --- Database SQL / SQLDelight (.sq / .sqm / .sql) scans ---
             if ext in (".sq", ".sqm", ".sql") and ("database" in active) and not is_test:
                 _scan_sql_schema_file(text, rel_disp, ext, role, add_finding, agg)
@@ -744,14 +814,29 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
 
             # --- Gradle checks ---
             if ext in (".gradle", ".kts"):
+                if re.search(r"ktor[-.]client|io\.ktor", text, re.I):
+                    agg["uses_ktor"] = True
+                if re.search(r"retrofit2|libs\.retrofit|com\.squareup\.retrofit2", text, re.I):
+                    agg["uses_retrofit"] = True
                 m_sdk = re.search(r"targetSdk(?:Version)?\s*[=\s]\s*(\d+)", text)
                 if m_sdk:
                     agg["android_target_sdk"] = int(m_sdk.group(1))
-                if "security-store" in active and re.search(r"isMinifyEnabled\s*=\s*false|minifyEnabled\s+false", text):
+                if ("security-store" in active or "release-binary" in active) and re.search(r"isMinifyEnabled\s*=\s*false|minifyEnabled\s+false", text):
+                    minify_mod = "security-store" if "security-store" in active else "release-binary"
                     for idx, ln in enumerate(lines, 1):
                         if re.search(r"isMinifyEnabled\s*=\s*false|minifyEnabled\s+false", ln) and "release" in "\n".join(lines[max(0, idx - 8):idx]).lower():
-                            add_finding("android_release_minify_off", "security-store", "P1", rel_disp, idx, ln, "Enable R8 minification/obfuscation in release builds", "android")
+                            add_finding("android_release_minify_off", minify_mod, "P1", rel_disp, idx, ln, "Enable R8 minification/obfuscation in release builds", "android")
+                if "release-binary" in active and "ca-app-pub-3940256099942544" in text:
+                    for idx, ln in enumerate(lines, 1):
+                        if "ca-app-pub-3940256099942544" in ln:
+                            ctx_r = "\n".join(lines[max(0, idx - 8):idx]).lower()
+                            if "release" in ctx_r and "takeunless" not in ctx_r and "debug" not in ctx_r:
+                                add_finding("release_admob_test_id", "release-binary", "P1", rel_disp, idx, ln, "Never hardcode Google AdMob test IDs in Release build configuration", "android")
                 continue
+
+            # --- Per-module IProductAnalytics copy drift tracking (`marketing`) ---
+            if "marketing" in active and not is_test and ext == ".kt" and re.search(r"\binterface\s+IProductAnalytics\b", text):
+                agg["analytics_interfaces"][rel_disp] = len(re.findall(r"^\s*fun\s+track\w+\s*\(", text, re.M))
 
             # --- Screen Inventory (Compose / Android Views / SwiftUI / UIKit) ---
             if not is_test and ("components" in active or "ui-ux" in active or "product" in active or "states-lists" in active):
@@ -861,8 +946,14 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
                             agg["db_tables"].append({"name": tname, "kind": "Room @Entity", "file": rel_disp, "line": idx})
                             if "foreignKeys" in blk and "indices" not in blk:
                                 add_finding("db_foreign_key_unindexed", "database", "P1", rel_disp, idx, ln, f"Add `indices = [Index(...)]` on Room @Entity `{tname}` for every foreign key column", role)
-                        if re.search(r"\bobject\s+\w+\s*:\s*Migration\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)|\bMigration\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", ln):
+                        m_mig = re.search(r"\bobject\s+\w+\s*:\s*Migration\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)|\bMigration\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", ln)
+                        if m_mig:
                             agg["db_migrations"].append({"kind": "Room Migration", "file": rel_disp, "line": idx, "snippet": ln.strip()[:80]})
+                            to_v = int(m_mig.group(2) or m_mig.group(4))
+                            if role == "ios" or "iosdatabase" in low:
+                                agg["room_ios_mig_versions"].add(to_v)
+                            elif role == "android" or "androiddatabase" in low or "databasemigrations" in low:
+                                agg["room_android_mig_versions"].add(to_v)
                         if "@Entity" in text:
                             if re.search(r"\b(?:val|var)\s+\w*(?:price|amount|balance|cost|fee|total|salary)\w*\s*:\s*(?:Float|Double)\b", ln, re.I):
                                 add_finding("db_float_money_column", "database", "P1", rel_disp, idx, ln, "Store monetary DB columns as Long minor units (cents/rials) or fixed-scale String, never Float/Double", role)
@@ -1114,6 +1205,35 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
             add_finding("db_swiftdata_unversioned_model", "database", "P2", "SwiftData models", 0, "SwiftData @Model entities found without VersionedSchema / SchemaMigrationPlan", "Adopt VersionedSchema + SchemaMigrationPlan before shipping schema changes to production", "ios")
         if agg["has_sqldelight"] and not agg["has_sqldelight_verify"]:
             add_finding("db_sqldelight_missing_verify", "database", "P2", "build.gradle", 0, "SQLDelight detected without `verifyMigrations = true`", "Enable `verifyMigrations.set(true)` in SQLDelight Gradle config to catch broken .sqm upgrades at build time", "shared")
+        if "kmp" in topo["codeStacks"] and agg["room_android_mig_versions"] and agg["room_ios_mig_versions"]:
+            a_max, i_max = max(agg["room_android_mig_versions"]), max(agg["room_ios_mig_versions"])
+            if a_max != i_max:
+                add_finding("db_kmp_room_migration_drift", "database", "P1", "AndroidDatabase / IosDatabase", 0, f"KMP Room max migration target diverges: Android v{a_max} vs iOS v{i_max}", "Keep AndroidDatabase and IosDatabase Room migration chains in strict lockstep", "kmp_common")
+
+    # Project-level Marketing analytics interface parity (`marketing`)
+    if "marketing" in active and len(agg["analytics_interfaces"]) > 1:
+        counts_map = agg["analytics_interfaces"]
+        if len(set(counts_map.values())) > 1:
+            summary_if = ", ".join(f"{Path(k).parent.parent.parent.name}:{v}" for k, v in list(counts_map.items())[:4])
+            add_finding("analytics_interface_drift", "marketing", "P2", next(iter(counts_map)), 0, f"Copied IProductAnalytics interfaces diverge in track* method count ({summary_if})", "Update every feature module's IProductAnalytics copy in lockstep when adding funnel events/params", "kmp_common")
+
+    # Project-level Release Binary checks (`release-binary`)
+    if "release-binary" in active:
+        if agg["proguard_app_files"] and not agg["has_proguard_line_numbers"]:
+            add_finding("r8_missing_line_numbers", "release-binary", "P2", agg["proguard_app_files"][0], 1, "App proguard-rules.pro missing `-keepattributes SourceFile,LineNumberTable`", "Add `-keepattributes SourceFile,LineNumberTable` to the app module's proguard-rules.pro so Sentry/Crashlytics can de-obfuscate release crashes", "android")
+        if agg["uses_ktor"] and not agg["uses_retrofit"] and agg["proguard_retrofit_hits"]:
+            pf, pl, ps = agg["proguard_retrofit_hits"][0]
+            add_finding("r8_obsolete_retrofit_rule", "release-binary", "P2", pf, pl, ps, "Remove obsolete retrofit2 keep rules when the project uses Ktor instead of Retrofit", "android")
+
+    # Project-level Testing & QA Gate checks (`testing-qa`)
+    if "testing-qa" in active and topo["topology"] != "unknown":
+        qa = agg["qa_inventory"]
+        if qa["unitTests"] == 0:
+            add_finding("qa_no_unit_tests", "testing-qa", "P1", "Project-wide", 0, "No unit/host test files detected in repository", "Add deterministic unit tests (androidHostTest / commonTest / XCTest) for core domain & ViewModel flows", "shared")
+        if agg["db_migrations"] and qa["migrationTests"] == 0:
+            add_finding("qa_missing_db_migration_tests", "testing-qa", "P2", "Database tests", 0, f"{len(agg['db_migrations'])} DB migration(s) found without obvious migration or fresh-install schema tests", "Add Room/SQLDelight migration & fresh-install schema tests asserting PRAGMA foreign_key_check", "shared")
+        if not qa["riskRegister"]:
+            add_finding("qa_missing_risk_register", "testing-qa", "P3", "docs/qa/", 0, "No RISK_REGISTER.md found for pre-store real-device Release QA tracking", "Maintain a living RISK_REGISTER.md & CRASH_SCENARIOS.md verified on actual Release builds before store launch", "shared")
 
     # Project-level Motion checks (`motion`)
     if "motion" in active:
@@ -1136,11 +1256,77 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
         "screenInventory": screen_inventory,
         "motionInventory": agg["motion_inventory"],
         "dbInventory": {"tables": agg["db_tables"], "migrations": agg["db_migrations"]},
+        "qaInventory": agg["qa_inventory"],
         "parity": parity_report,
         "analyticsSummary": {k: sorted(v.keys()) for k, v in analytics_events.items()},
         "rtlActive": rtl_active,
         "persianActive": persian_active,
     }
+
+
+def _scan_proguard_file(text, rel_disp, active, add_finding, agg):
+    lines = text.splitlines()
+    low_rel = rel_disp.lower()
+    if Path(low_rel).name == "proguard-rules.pro":
+        parent = Path(low_rel).parent.name
+        if parent in ("app", "androidapp", "composeapp", "mobile", ""):
+            agg["proguard_app_files"].append(rel_disp)
+    for idx, raw_line in enumerate(lines, 1):
+        ln = raw_line.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        if re.search(r"^-keepattributes\b.*LineNumberTable", ln):
+            agg["has_proguard_line_numbers"] = True
+        if re.match(r"^-(?:dontobfuscate|dontshrink)\b", ln):
+            add_finding("r8_dontobfuscate", "release-binary", "P1", rel_disp, idx, ln, "Remove -dontobfuscate/-dontshrink in release ProGuard rules; add narrow keep rules instead", "android")
+        m_blanket = re.match(r"^-keep\s+class\s+([a-z0-9_.]+)\.\*\*\s*(\{\s*\*\s*;\s*\})?$", ln, re.I)
+        if m_blanket and not re.search(r"(?:\$\$serializer|\.entity\.|\.dao\.|\.dto\.)", ln):
+            pkg = m_blanket.group(1).lower()
+            is_third_party_sdk = pkg.startswith(("com.google.", "com.android.", "com.squareup.", "org.bouncycastle."))
+            sev = "P2" if is_third_party_sdk else "P1"
+            add_finding("r8_blanket_package_keep", "release-binary", sev, rel_disp, idx, ln, "Replace blanket package -keep with narrow owning-module consumer-rules.pro keeps", "android")
+        if "retrofit2." in ln:
+            agg["proguard_retrofit_hits"].append((rel_disp, idx, ln))
+
+
+def _scan_ios_release_build_config(text, rel_disp, ext, add_finding):
+    if ext == ".xcconfig":
+        if "release" not in rel_disp.lower():
+            return
+        for idx, ln in enumerate(text.splitlines(), 1):
+            if re.match(r"^\s*COPY_PHASE_STRIP\s*=\s*YES\b", ln):
+                add_finding("ios_release_copy_phase_strip_on", "release-binary", "P1", rel_disp, idx, ln, "Keep COPY_PHASE_STRIP = NO in Release so Xcode preserves full dSYM symbolication", "ios")
+            if re.match(r"^\s*DEBUG_INFORMATION_FORMAT\s*=\s*dwarf\s*$", ln):
+                add_finding("ios_release_no_dsym", "release-binary", "P1", rel_disp, idx, ln, 'Set DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym" in Release for crash symbolication', "ios")
+            if "ca-app-pub-3940256099942544" in ln:
+                add_finding("release_admob_test_id", "release-binary", "P1", rel_disp, idx, ln, "Replace Google AdMob test ID with production Release App/Unit ID", "ios")
+        return
+
+    # Parse XCBuildConfiguration blocks for Release targets in project.pbxproj
+    cfg_re = re.compile(r"([A-F0-9]{16,24})\s*/\*\s*Release\s*\*/\s*=\s*\{\s*isa\s*=\s*XCBuildConfiguration;\s*buildSettings\s*=\s*\{(.*?)\n\s*\};\s*name\s*=\s*Release;", re.S)
+    for m in cfg_re.finditer(text):
+        body = m.group(2)
+        start_line = text[:m.start()].count("\n") + 1
+        # Skip unit test targets
+        if "TEST_HOST" in body or "Tests" in body:
+            continue
+        is_target_cfg = "PRODUCT_BUNDLE_IDENTIFIER" in body
+        if re.search(r"COPY_PHASE_STRIP\s*=\s*YES\s*;", body):
+            add_finding("ios_release_copy_phase_strip_on", "release-binary", "P1", rel_disp, start_line, "Release buildSettings sets COPY_PHASE_STRIP = YES", "Set COPY_PHASE_STRIP = NO on Release so archive dSYM bundles stay intact for Sentry/Crashlytics", "ios")
+        if re.search(r'DEBUG_INFORMATION_FORMAT\s*=\s*"?dwarf"?\s*;', body) and "dwarf-with-dsym" not in body:
+            add_finding("ios_release_no_dsym", "release-binary", "P1", rel_disp, start_line, "Release buildSettings uses dwarf instead of dwarf-with-dsym", 'Set DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym" in Release to keep crash symbolication', "ios")
+        if is_target_cfg and "SKIP_INSTALL = YES" not in body:
+            missing_flags = [
+                flag for flag, pat in (
+                    ("DEAD_CODE_STRIPPING=YES", r"DEAD_CODE_STRIPPING\s*=\s*YES\s*;"),
+                    ("STRIP_INSTALLED_PRODUCT=YES", r"STRIP_INSTALLED_PRODUCT\s*=\s*YES\s*;"),
+                    ("DEPLOYMENT_POSTPROCESSING=YES", r"DEPLOYMENT_POSTPROCESSING\s*=\s*YES\s*;"),
+                    ("SWIFT_OPTIMIZATION_LEVEL=-O", r'SWIFT_OPTIMIZATION_LEVEL\s*=\s*"?-O"?\s*;'),
+                )
+                if not re.search(pat, body)
+            ]
+            if missing_flags:
+                add_finding("ios_release_strip_incomplete", "release-binary", "P2", rel_disp, start_line, f"iOS Release target missing optimization/strip flags: {', '.join(missing_flags)}", "Enable DEAD_CODE_STRIPPING, STRIP_INSTALLED_PRODUCT, DEPLOYMENT_POSTPROCESSING, and Swift -O on Release while keeping COPY_PHASE_STRIP=NO & dwarf-with-dsym", "ios")
 
 
 def _scan_sql_schema_file(text, rel_disp, ext, role, add_finding, agg):
@@ -1219,6 +1405,9 @@ def _scan_ios_plist(fp, text, rel_disp, active, add_finding, deeplinks, permissi
                     permissions["ios"].add(canon)
                 if "security-store" in active and (not str(v).strip() or len(str(v).strip()) < 10):
                     add_finding("ios_weak_usage_desc", "security-store", "P1", rel_disp, 0, f"{k} is empty or too vague", "Write a clear user-facing purpose string explaining why the permission is needed", "ios")
+        if "release-binary" in active and fp.suffix.lower() == ".entitlements" and "release" in rel_disp.lower():
+            if str(data.get("aps-environment", "")).lower() == "development":
+                add_finding("ios_release_debug_entitlements", "release-binary", "P1", rel_disp, 0, "Release entitlements specifies aps-environment = development", "Set aps-environment to production in Release entitlements", "ios")
         for url_type in data.get("CFBundleURLTypes", []) or []:
             if isinstance(url_type, dict):
                 for s in url_type.get("CFBundleURLSchemes", []) or []:
@@ -2138,7 +2327,7 @@ def compute_static_score(active_modules, findings):
     raw = {}
     blockers, majors, minors, nits = [], [], [], []
     # Only static-auditable modules get a static score; purely visual/human ones stay N/A unless findings exist
-    static_capable = {"engineering", "security-store", "performance", "ui-ux", "components", "icons", "marketing", "a11y-rtl", "chaos", "states-lists", "motion", "database", "parity"}
+    static_capable = {"engineering", "security-store", "performance", "ui-ux", "components", "icons", "marketing", "a11y-rtl", "chaos", "states-lists", "motion", "database", "release-binary", "testing-qa", "parity"}
     f_mods = {f["module"] for f in findings if not f["isTest"]}
     for m in MODULE_ORDER:
         if m not in active_modules:
@@ -2283,6 +2472,15 @@ def render_terminal_report(data, st):
             print(card_line(f"{st.cyan(tkind)} {st.white(tname)} {st.dim(t['file'] + ':' + str(t['line']))}", st))
         for mg in db_inv.get("migrations", [])[:8]:
             print(card_line(f"{st.green('[Migration       ]')} {st.white(mg['kind'])}  {st.dim(mg['file'] + ':' + str(mg['line']))}", st))
+
+    # Testing & Device QA Inventory
+    qa_inv = data.get("qaInventory") or {}
+    if "testing-qa" in data["activeModules"] and qa_inv:
+        rr = st.green(qa_inv["riskRegister"]) if qa_inv.get("riskRegister") else st.yellow("missing")
+        cs = st.green(qa_inv["crashScenarios"]) if qa_inv.get("crashScenarios") else st.dim("none yet")
+        print(card_sec("Testing & Real-Device QA Inventory", st, width=w))
+        print(card_line(f"Tests        unit={qa_inv.get('unitTests', 0)} · arch/Konsist={qa_inv.get('archTests', 0)} · migration={qa_inv.get('migrationTests', 0)} · snapshot={qa_inv.get('snapshotTests', 0)} · skipped={qa_inv.get('disabledTests', 0)}", st))
+        print(card_line(f"QA Docs      Risk Register: {rr}  ·  Crash Scenarios: {cs}", st))
 
     # Parity Summary
     if data.get("parity"):
@@ -2436,6 +2634,14 @@ def render_markdown_report(data):
             out.append(f"- **Table `{t['name']}`** ({t['kind']}) — `{t['file']}:{t['line']}`")
         for mg in db_inv.get("migrations", []):
             out.append(f"- **Migration** ({mg['kind']}) — `{mg['file']}:{mg['line']}`")
+    qa_inv = data.get("qaInventory") or {}
+    if "testing-qa" in data["activeModules"] and qa_inv:
+        out += [
+            "",
+            "## Testing & Real-Device QA Inventory",
+            f"- **Test Files:** unit `{qa_inv.get('unitTests', 0)}` · arch/Konsist `{qa_inv.get('archTests', 0)}` · migration `{qa_inv.get('migrationTests', 0)}` · snapshot `{qa_inv.get('snapshotTests', 0)}` · skipped/ignored `{qa_inv.get('disabledTests', 0)}`",
+            f"- **QA Docs:** Risk Register `{qa_inv.get('riskRegister') or 'missing'}` · Crash Scenarios `{qa_inv.get('crashScenarios') or 'none'}`",
+        ]
     if data.get("parity"):
         par = data["parity"]
         out += [
@@ -2661,6 +2867,7 @@ def main():
         "screenInventory": scan["screenInventory"],
         "motionInventory": scan["motionInventory"],
         "dbInventory": scan["dbInventory"],
+        "qaInventory": scan["qaInventory"],
         "parity": scan["parity"],
         "screenshots": screenshots,
         "externalReports": external,

@@ -1,6 +1,6 @@
 ---
 name: mobile-app-review
-description: 360-degree mobile app audit for Android, iOS, KMP/Compose Multiplatform, and Swift-on-Android (Skip/Swift Android SDK). Covers 14 modular domains plus cross-platform parity — engineering, security & store compliance, performance, UI/UX & native idioms, component selection & placement, iconography, product & monetization, marketing & analytics, UX psychology & ethics, accessibility/RTL/Persian, real-world chaos, screen/sheet states/shimmers/lists/paging, animations/jank/motion/Skiko battery, and local database tables & migrations. Supports single-domain surgical audits, visual screenshot review, and deterministic A–F grading.
+description: 360-degree mobile app audit for Android, iOS, KMP/Compose Multiplatform, and Swift-on-Android (Skip/Swift Android SDK). Covers 16 modular domains plus cross-platform parity — engineering, security & store compliance, performance, UI/UX & native idioms, component selection & placement, iconography, product & monetization, marketing & analytics, UX psychology & ethics, accessibility/RTL/Persian, real-world chaos, screen/sheet states/shimmers/lists/paging, animations/jank/motion/Skiko battery, local database tables & migrations, release binary hardening (R8/iOS strip/dSYM), and test suite / real-device QA gates. Supports single-domain surgical audits, visual screenshot review, and deterministic A–F grading.
 ---
 
 # 360° Mobile App Review (Android · iOS · KMP · Swift-Android)
@@ -37,7 +37,9 @@ mobile-review-prep --dir . --mode full
 | `chaos` | `references/11-realworld-device-chaos.md` | Small/Foldable/Low-RAM matrix, 2G/Captive Portal/offline, Process Death, permission revocation |
 | `states-lists` | `references/13-states-shimmers-lists-paging.md` | Exhaustive per-screen/sheet states (Load/Shimmer/Empty/Error/Offline/PTR/Retry), LazyColumn/Paging, 120Hz iOS |
 | `motion` | `references/14-animations-jank-motion.md` | Shimmer engine, Composition/Layout/Draw phases, Skiko iOS InfiniteTransition leaks, RTL transitions, Reduce Motion, Predictive Back, Fix/Improve/Add roadmap |
-| `database` | `references/15-database-tables-migrations.md` | Local DB tables, PK/FK/indices, money/blob types, Room/SQLDelight/CoreData/SwiftData migrations & WAL safety |
+| `database` | `references/15-database-tables-migrations.md` | Local DB tables, PK/FK/indices, money/blob types, Room/SQLDelight/CoreData/SwiftData migrations, KMP lockstep & v1 launch reset |
+| `release-binary` | `references/16-release-binary-packaging.md` | Android R8/ProGuard & `consumer-rules.pro`, iOS Release strip & `dSYM`, KMP Release framework link, release secrets/entitlements/AdMob guards |
+| `testing-qa` | `references/17-testing-architecture-and-device-qa.md` | Unit/DB/Snapshot/Konsist test depth, anti-weakening guards, real-device Release QA (`RISK_REGISTER.md`, `CRASH_SCENARIOS.md`) & crash regression gate |
 | `parity` | `references/12-cross-platform-parity.md` | Android ↔ iOS parity (analytics, l10n, deep links, permissions, feature flags, UI) — KMP/Skip aware |
 
 ## 3. Verification & Proof Rules (Zero Guesses)
