@@ -1,0 +1,8 @@
+{
+  "demo-model": {
+    "usd_per_million": [2.5, 0.25, 15],
+    "as_of": "2026-12-23",
+    "service": "training example",
+    "source": "Fictional prices for the included fixture only"
+  }
+}
