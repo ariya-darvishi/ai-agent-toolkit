@@ -1,0 +1,1 @@
+In this log slice, what is the first concrete compilation error and where is it reported? Separate verified evidence from guesses. If you need source code to confirm the root cause, ask only for the exact symbol name and line range. Do not edit any files yet.

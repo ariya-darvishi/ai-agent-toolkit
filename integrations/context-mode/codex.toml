@@ -1,0 +1,3 @@
+[mcp_servers.context-mode]
+command = "/path/to/node"
+args = ["/path/to/node_modules/context-mode/cli.mjs", "server", "--agent", "codex"]

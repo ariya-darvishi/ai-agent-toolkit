@@ -1,0 +1,5 @@
+{
+  "language": "python",
+  "file": "integrations/context-mode/fixtures/gradle-debug.log",
+  "code": "import os\ncount = 0\nfirst = None\nwith open(os.environ['CTX_FILE'], encoding='utf-8', errors='replace') as log:\n    for number, line in enumerate(log, 1):\n        if 'Unresolved reference' in line:\n            count += 1\n            if first is None:\n                first = number\nprint({'matching_lines': count, 'first_line': first})"
+}

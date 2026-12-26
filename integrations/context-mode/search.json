@@ -1,0 +1,4 @@
+{
+  "source": "integrations/context-mode/fixtures/gradle-debug.log",
+  "queries": ["Execution failed for task", "Unresolved reference", "Caused by"]
+}

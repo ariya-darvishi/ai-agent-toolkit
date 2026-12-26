@@ -1,0 +1,5 @@
+> Task :app:compileDebugKotlin FAILED
+e: ProfileScreen.kt:42 Unresolved reference: profileState
+Execution failed for task ':app:compileDebugKotlin'.
+Caused by: Kotlin compilation error
+BUILD FAILED
