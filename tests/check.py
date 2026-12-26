@@ -149,9 +149,15 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
         with fixture.open('a') as f: f.write(json.dumps(rec)+'\n')
         payload=dict(session_id=sid,transcript_path=str(fixture),hook_event_name="PostToolUse")
         return run(PY,loc/"step-budget-hook.py","--agent","codex",*args,data=json.dumps(payload))
+    assert tool("session-monitor","--version").strip()=="session-monitor 1.1.0"
+    assert run(PY,loc/"step-budget-hook.py","--version").strip()=="step-budget-hook 1.1.0"
     assert json.loads(hook("repeat",70000,0))==json.loads(hook("repeat",70000,0))=={}
     assert "APPROACHING BUDGET" in hook("jump",81000,78000)
     assert "LARGE SINGLE-STEP JUMP + CEILING" in hook("jump",115000,111000)
+    cl_over = json.loads(run(PY,loc/"step-budget-hook.py","--agent","claude","--soft-tokens","5000","--hard-tokens","8000",data=json.dumps(dict(session_id="cl-over",transcript_path=str(fixture),hook_event_name="PostToolUse"))))
+    assert "]▓" in cl_over.get("systemMessage","") and "over" in cl_over.get("systemMessage","")
+    over_mon = tool("session-monitor","--agent","codex","--file",fixture,"--soft-tokens","5000","--hard-tokens","8000","--no-color")
+    assert "]▓" in over_mon and "over)" in over_mon
     # Same total input (100K) with different cache drop must fire distinct HIGH UNCACHED INPUT alerts
     assert json.loads(hook("bust",70000,60000))=={}
     assert "HIGH UNCACHED INPUT" in hook("bust",100000,20000)

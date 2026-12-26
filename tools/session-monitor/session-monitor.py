@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only local usage summary for supported JSONL variants. No model or billing API."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 import argparse
 from collections import Counter
 from datetime import datetime
@@ -730,7 +730,16 @@ def status_badge(status, st):
     return st.dim("⚪ " + status)
 
 
-def render_bar(pct, width=14, st=None, color="green"):
+def render_bar(pct, width=14, st=None, color="green", max_over=4):
+    if pct > 100.0:
+        raw_over = (pct - 100.0) / 100.0 * width
+        over_cells = max(1, min(max_over, int(round(raw_over))))
+        over_s = ("▓" * over_cells) + ("+" if raw_over > max_over else "")
+        full_s = "█" * width
+        if st and st.enabled:
+            fn = getattr(st, color, st.red)
+            return st.gray("[") + fn(full_s) + st.gray("]") + st.red(over_s)
+        return f"[{full_s}]{over_s}"
     clamped = max(0.0, min(100.0, pct))
     filled = int(round(clamped / 100.0 * width))
     full_s = "█" * filled
@@ -791,7 +800,8 @@ def render_session(row, a, st):
         limit = f"{st.white(num(ctx))} / {num(row['hard'])} · Peak {st.white(num(row['peak_ctx']))}"
         if row["context_window"]:
             limit += f" · Window {num(row['context_window'])}"
-        print(card_row("Budget", f"{render_bar(pct, st=st, color=color)} {pct_s}  {limit}", st))
+        over_s = st.red(f" (+{num(ctx - row['hard'])} over)") if ctx > row["hard"] else ""
+        print(card_row("Budget", f"{render_bar(pct, st=st, color=color)} {pct_s}{over_s}  {limit}", st))
         cache = row["current_cached"]
         if cache is not None and ctx:
             share = 100 * cache / ctx

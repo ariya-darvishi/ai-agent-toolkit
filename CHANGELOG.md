@@ -13,14 +13,37 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
-| **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
+| **AI Agent Toolkit (Suite)** | `1.1.0` | `v1.1.0` | `./install.sh --help` |
 | [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
-| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.2.1` | `mobile-app-review/v1.2.1` | `mobile-review-prep --version` |
+| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.3.1` | `mobile-app-review/v1.3.1` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.1.0` | `phased-plan/v1.1.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
-| [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
-| [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+| [`session-monitor`](tools/session-monitor/README.md) | `1.1.0` | `session-monitor/v1.1.0` | `session-monitor --version` |
+| [`step-budget`](tools/step-budget/README.md) | `1.1.0` | `step-budget/v1.1.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[v1.1.0]` — 2026-12-27 (Suite Release)
+
+Umbrella release bundling `mobile-app-review/v1.3.1` (17 modular domains), `phased-plan/v1.1.0` (1-phase-1-repo & phase-naming suffixes), `code-review/v1.2.0` (C#/.NET + SARIF + SonarQube), and `session-monitor/v1.1.0` + `step-budget/v1.1.0` (over-budget overflow bar visualization), plus unified docs/installer counts (7 CLIs + 5 Skills).
+
+---
+
+## `[mobile-app-review/v1.3.1]` — 2026-12-27
+
+### Added
+- **2 new production-readiness `--focus` domains (`references/16..17.md` — 17 total modules):**
+  - **`release-binary` (`references/16-release-binary-packaging.md`):** Audits Android R8/ProGuard (`-dontobfuscate`/`-dontshrink`, blanket package keeps, missing `SourceFile,LineNumberTable`, obsolete `retrofit2` rules, owning-module `consumer-rules.pro`), iOS Release binary strip & `dSYM` preservation (`COPY_PHASE_STRIP = YES`, `DEBUG_INFORMATION_FORMAT = dwarf`, missing dead-code/strip flags), release AdMob test IDs, and `aps-environment = development` in Release entitlements.
+  - **`testing-qa` (`references/17-testing-architecture-and-device-qa.md`):** Audits unit/host/DB/snapshot test coverage inventory (`qaInventory`), flags missing unit tests (`qa_no_unit_tests`), missing DB migration tests when migrations exist (`qa_missing_db_migration_tests`), and missing pre-store real-device `RISK_REGISTER.md` tracking (`qa_missing_risk_register`).
+- Refined `08-marketing-growth-analytics.md` and `15-database-tables-migrations.md` checklists and added offline integration tests in [`tests/mobile_review.py`](tests/mobile_review.py).
+
+---
+
+## `[session-monitor/v1.1.0]` & `[step-budget/v1.1.0]` — 2026-12-27
+
+### Added
+- **Over-budget overflow progress bar visualization:** When active context exceeds `100%` of the chosen hard budget, both `session-monitor` (`[██████████████]▓▓▓ (+X over)`) and `step-budget-hook.py` (`[██████████]▓▓▓ · +X.XK over`) now render proportional overflow cells (`▓`, capped with `+`) instead of clamping flat at 100%, making context overrun immediately visible.
 
 ---
 

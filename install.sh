@@ -31,18 +31,18 @@ Environment overrides:
   CLAUDE_CONFIG_DIR     Claude Code config dir (default: ~/.claude)
 
 Examples:
-  # Local clone: install all 6 CLIs + 4 Skills for Antigravity, Cursor, and Claude Code
+  # Local clone: install all 7 CLIs + 5 Skills for Antigravity, Cursor, and Claude Code
   ./install.sh --clients agy,cursor,claude
 
   # Local clone: install only one tool (CLI + its skill if applicable)
   ./install.sh --only code-review --clients all --force
   ./install.sh --only session-handoff --clients claude
 
-  # Online one-liner install (no clone required; optionally pin a release tag with --ref v1.0.0)
+  # Online one-liner install (no clone required; optionally pin a release tag with --ref v1.1.0)
   curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
     | sh -s -- --clients agy,cursor,claude
-  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.0.0/install.sh \
-    | sh -s -- --ref v1.0.0 --clients agy,cursor,claude
+  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.1.0/install.sh \
+    | sh -s -- --ref v1.1.0 --clients agy,cursor,claude
 EOF
 }
 

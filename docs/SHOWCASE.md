@@ -17,7 +17,7 @@ See what every tool in **AI Agent Toolkit** actually looks like in your terminal
 | 5 | **[`phased-plan`](#5-phased-plan--multi-phase-progress-dashboard--structural-checks)** | Tracks multi-phase feature plans (`status`), validates line budgets & links (`check`), syncs `progress.md`, and copies fresh-session prompts. | [`tools/phased-plan/`](../tools/phased-plan/README.md) |
 | 6 | **[`file-outline`](#6-file-outline--outline-first--slice-code-discovery)** | Extracts declaration signatures & approximate line spans so agents read targeted slices instead of dumping whole files into context. | [`tools/file-outline/`](../tools/file-outline/README.md) |
 | 7 | **[`ripgrep` (`rg`)](#7-ripgrep-rg--focused-log--code-search-optional-integration)** | Finds exact literal error lines with minimal surrounding context instead of reading megabyte build logs. | [`integrations/ripgrep/`](../integrations/ripgrep/README.md) |
-| 8 | **[`mobile-review-prep`](#8-mobile-review-prep--360-mobile-app-audit-cli--4-team-scorecard)** | Audits Kotlin Android, Swift iOS, KMP/CMP & Swift-Android across 15 surgical `--focus` modules (incl. `states-lists`, `motion`, `database`, `icons`, `parity`) in plain terminals or AI agents. | [`tools/mobile-app-review/`](../tools/mobile-app-review/README.md) |
+| 8 | **[`mobile-review-prep`](#8-mobile-review-prep--360-mobile-app-audit-cli--4-team-scorecard)** | Audits Kotlin Android, Swift iOS, KMP/CMP & Swift-Android across 17 modular `--focus` domains (incl. `states-lists`, `motion`, `database`, `release-binary`, `testing-qa`, `icons`, `parity`) in plain terminals or AI agents. | [`tools/mobile-app-review/`](../tools/mobile-app-review/README.md) |
 
 ---
 

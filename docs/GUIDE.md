@@ -36,22 +36,22 @@ git --version       # Required for Git diff/status inspection and offline tests
 From a local clone:
 
 ```sh
-./install.sh                                      # All 6 CLIs + 4 Skills for Antigravity & Cursor
+./install.sh                                      # All 7 CLIs + 5 Skills for Antigravity & Cursor
 ./install.sh --clients agy,cursor,claude          # Include Claude Code CLI (`~/.claude/skills/`)
 ./install.sh --clients claude                     # Claude Code CLI only
 ./install.sh --clients all --force                # All 4 clients (Antigravity, Cursor, Codex & Claude Code)
 ./install.sh --only code-review --clients claude --force
 ```
 
-Or online via `curl | sh` (no clone required; optionally pin any release tag with `--ref v1.0.0`):
+Or online via `curl | sh` (no clone required; optionally pin any release tag with `--ref v1.1.0`):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
   | sh -s -- --clients agy,cursor,claude
 
 # Pin to a specific release tag:
-curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.0.0/install.sh \
-  | sh -s -- --ref v1.0.0 --clients agy,cursor,claude
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.1.0/install.sh \
+  | sh -s -- --ref v1.1.0 --clients agy,cursor,claude
 ```
 
 Add both bin directories to your shell `PATH` (persist in `~/.zshrc` or `~/.bashrc`) and verify:
@@ -97,7 +97,7 @@ Each module keeps its own full reference, CLI switches, environment variables, s
 | **`session-handoff`** | [`tools/session-handoff/README.md`](../tools/session-handoff/README.md) | `.gitignore` setup, `--pick --emergency` zero-token quota recovery, multi-repo & patch options |
 | **`phased-plan`** | [`tools/phased-plan/README.md`](../tools/phased-plan/README.md) | CLI vs. Skill vs. Developer workflow, 1-phase-1-repo enforcement (`--phase-repos`), optional `--phase-naming short\|full\|none` suffixes, validation, sync & [practice demo](../tools/phased-plan/demo/README.md) |
 | **`code-review` & `code-review-prep`** | [`tools/code-review/README.md`](../tools/code-review/README.md) | Chat modes (`quick`/`standard`/`deep`), full sample report, deterministic A–F grading & `.codereview.md`/`.codereview.json` templates |
-| **`mobile-app-review` & `mobile-review-prep`** | [`tools/mobile-app-review/README.md`](../tools/mobile-app-review/README.md) | 360° Android/iOS/KMP/Swift-Android audit, 15 surgical `--focus` domains, `--auto-reports` (ComposeMetrics/SARIF/Lint/Gitleaks/Trivy/MobSF), `--doctor`, opt-in `--run-tools`, Android↔iOS `parity` & 4-team A–F scorecard |
+| **`mobile-app-review` & `mobile-review-prep`** | [`tools/mobile-app-review/README.md`](../tools/mobile-app-review/README.md) | 360° Android/iOS/KMP/Swift-Android audit, 17 modular `--focus` domains (incl. `release-binary` & `testing-qa`), `--auto-reports` (ComposeMetrics/SARIF/Lint/Gitleaks/Trivy/MobSF), `--doctor`, opt-in `--run-tools`, Android↔iOS `parity` & 4-team A–F scorecard |
 | **Repo Templates (`templates/`)** | [`templates/README.md`](../templates/README.md) | Drop-in `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.claude/rules/`, `.claude/settings.json`, `.cursorignore`, `.graphifyrc` |
 | **Optional 3rd-Party Integrations** | [`integrations/README.md`](../integrations/README.md) | Setup helpers for `ripgrep` (`rg`), `Graphify`, `RTK`, and `Context Mode MCP` |
 
@@ -105,7 +105,7 @@ Each module keeps its own full reference, CLI switches, environment variables, s
 
 ## 3. Core Agent Skills (Ready-to-Use Prompts & Slash Commands)
 
-All four skills pair compact `SKILL.md` instructions with local zero-token CLI helpers (see [`tools/README.md`](../tools/README.md) for install paths per client):
+All five skills pair compact `SKILL.md` instructions with local zero-token CLI helpers (see [`tools/README.md`](../tools/README.md) for install paths per client):
 
 | Skill | Ready-to-Use Chat Prompt (or Claude Code Slash Command) |
 | --- | --- |
@@ -113,6 +113,7 @@ All four skills pair compact `SKILL.md` instructions with local zero-token CLI h
 | **`session-handoff`** | *"Use `session-handoff` to pause cleanly, preview with `session-handoff --dry-run`, save the checkpoint, and return the Resume Prompt."* · Claude Code: `/session-handoff` |
 | **`session-monitor`** | *"Use `session-monitor` on this session and advise whether to continue, `/compact`, or run `session-handoff`."* · Claude Code: `/session-monitor` |
 | **`code-review`** | *"Use `code-review` (standard / quick / deep security) to review this branch against `main`."* · Claude Code: `/code-review` |
+| **`mobile-app-review`** | *"Use `mobile-app-review` (`--mode full` or `--focus release-binary,testing-qa,motion`) to audit this mobile app."* · Claude Code: `/mobile-app-review` |
 | **`mobile-app-review`** | *"Use `mobile-app-review` (`full`, `design`, `release`, `parity`, or `--focus icons,components`) to audit this mobile app."* · Claude Code: `/mobile-app-review` |
 
 ---

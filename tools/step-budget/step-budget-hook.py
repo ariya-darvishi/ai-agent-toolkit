@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Advisory budget hook. Uses fresh transcript samples or counts local events. Never compacts a chat."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 import argparse
 from datetime import datetime, timezone
@@ -450,10 +450,15 @@ def read_latest_tokens(transcript_path, prev_tr_path="", prev_offset=0, prev_ctx
     return None, size, True
 
 
-def _budget_bar(ctx_tokens, hard_tok, width=10):
+def _budget_bar(ctx_tokens, hard_tok, width=10, max_over=6):
     pct = (ctx_tokens / hard_tok * 100.0) if hard_tok > 0 else 0.0
-    filled = int(round(max(0.0, min(100.0, pct)) / 100.0 * width))
-    return "[" + ("█" * filled) + ("░" * (width - filled)) + "]", pct
+    if pct <= 100.0:
+        filled = int(round(max(0.0, pct) / 100.0 * width))
+        return "[" + ("█" * filled) + ("░" * (width - filled)) + "]", pct
+    raw_over = (pct - 100.0) / 100.0 * width
+    over_cells = max(1, min(max_over, int(round(raw_over))))
+    cap_mark = "+" if raw_over > max_over else ""
+    return "[" + ("█" * width) + "]" + ("▓" * over_cells) + cap_mark, pct
 
 
 def diagnose(ctx_tokens, cached_tokens, uncached_tokens, prev_ctx, step_n, level, cmd, soft_tok, hard_tok, crit_tok, agent, sid):
@@ -660,12 +665,13 @@ def eval_token_budget(
         model_msg = f"{tag} [{cause}]{tools_suffix} {model_advice}"
 
         bar, pct_budget = _budget_bar(ctx_tokens, hard_tok)
+        over_md = f" · `+{((ctx_tokens - hard_tok) / 1000):.1f}K` over" if ctx_tokens > hard_tok else ""
         jump_md = f" · **Jump:** `+{((ctx_tokens - prev_ctx) / 1000):.1f}K`" if (prev_ctx and ctx_tokens - prev_ctx >= SPIKE_DELTA_TOKENS) else ""
         md_lines = [
             "",
             "---",
             f"> {tier_icon} **Step-Budget Hook · `{tier_label}`** (`{cause}` · Event `{step_n}`)",
-            f"> **Context:** `{bar}` `{ctx_tokens / 1000:.1f}K / {hard_tok / 1000:.0f}K` (`{pct_budget:.0f}%`) · "
+            f"> **Context:** `{bar}` `{ctx_tokens / 1000:.1f}K / {hard_tok / 1000:.0f}K` (`{pct_budget:.0f}%`{over_md}) · "
             f"**Cache:** `{cache_pct:.0f}%` (`{cached_tokens / 1000:.1f}K` cached · `{uncached_tokens / 1000:.1f}K` uncached){jump_md}",
         ]
         if recent_tools:
