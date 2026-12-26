@@ -1,52 +1,94 @@
-# `mobile-app-review` & `mobile-review-prep`
+# Mobile App Review Skill & Standalone 360° CLI (`mobile-app-review` / `mobile-review-prep`)
 
-A zero-dependency, offline **360° Mobile App Review CLI & Agent Skill** built for **all 4 native/cross-platform mobile topologies**:
+A zero-dependency, offline **360° Mobile App Review CLI** (`mobile-review-prep`) paired with a Progressive-Disclosure **Agent Skill** (`mobile-app-review`) covering **15 modular audit domains** across **all 4 native and cross-platform mobile topologies**:
 
-1. **Kotlin Android** (`Jetpack Compose`, `Android Views XML`, `Gradle`, `AndroidManifest.xml`)
-2. **Swift iOS** (`SwiftUI`, `UIKit`, `Xcode`, `Info.plist`, `PrivacyInfo.xcprivacy`)
-3. **Kotlin Multiplatform / Compose Multiplatform (KMP / CMP)** (`commonMain` + `androidMain` + `iosMain`/`iosApp`)
+1. **Kotlin Android** (`Jetpack Compose`, `Android Views XML`, `Gradle`, `AndroidManifest.xml`, `Room`)
+2. **Swift iOS** (`SwiftUI`, `UIKit`, `Xcode`, `Info.plist`, `PrivacyInfo.xcprivacy`, `CoreData`/`SwiftData`)
+3. **Kotlin Multiplatform / Compose Multiplatform (KMP / CMP)** (`commonMain` + `androidMain` + `iosMain`/`iosApp` + `SQLDelight` + Skiko iOS)
 4. **Swift on Android** (`Skip` / `SkipUI` / `SkipFuse`, `Swift Android SDK`, `#if os(Android)` / `#if SKIP`)
 
-Works **standalone in any plain terminal or CI/CD pipeline (no AI agent required)** AND as a Progressive-Disclosure Agent Skill across **Antigravity (App & `agy` CLI)**, **Claude Code (`claude`)**, **Cursor**, and **Codex CLI**.
+Works **100% standalone in any plain terminal or CI/CD pipeline (zero AI agent required)** AND as a reusable skill across **Antigravity (App & `agy` CLI)**, **Claude Code (`claude` CLI)**, **Cursor**, and **Codex CLI**.
+
+> **Zero external dependencies & 100% offline:** `scripts/mobile-review-prep.py` uses Python's standard library (`Python 3.9+`) only, never calls an AI model or network endpoint, never edits repository files, and guards against symlink traversal and oversized report files.
 
 ---
 
-## Install
+## Client & Terminal Support Matrix
 
-### Standalone Terminal CLI Only (No AI Agent Required)
-```sh
-sh tools/mobile-app-review/install.sh cli
+| Environment | How You Run It | Installed Paths |
+| --- | --- | --- |
+| **Plain Terminal / CI (No AI Agent)** | `mobile-review-prep --dir .` (supports `terminal`, `markdown`, `json`, `--checklist`, `--baseline`, `--fail-on`) | `~/.local/bin/mobile-review-prep` + `~/.local/share/mobile-app-review/references/` |
+| **Antigravity (App & `agy` CLI)** | Skill `mobile-app-review` + CLI `mobile-review-prep` | `~/.gemini/config/skills/mobile-app-review/` |
+| **Claude Code (`claude` CLI)** | Slash command `/mobile-app-review` + CLI `mobile-review-prep` | `~/.claude/skills/mobile-app-review/` *(or `$CLAUDE_CONFIG_DIR/skills/mobile-app-review/`)* |
+| **Cursor** | Skill `mobile-app-review` + CLI `mobile-review-prep` | `~/.cursor/skills/mobile-app-review/` |
+| **Codex CLI** | Skill `mobile-app-review` + CLI `mobile-review-prep` | `~/.agents/skills/mobile-app-review/` |
+
+---
+
+## Sample Output
+
+### 1. Deterministic 360° A–F Grade & 4-Team Scorecard (`--score`)
+
+```text
+╭─ Mobile App Review · Full 360° Audit ─────────────── 🟡 RELEASE WITH MINOR NOTES
+│  Grade       Grade A  [███████████░]  91/100
+├─ 4-Team Executive Breakdown ────────────────────────────────────────────────────
+│  Engineering & Performance      [█████████░]  93/100
+│  Security, Privacy & Store      [██████████]  96/100
+│  Design, UI/UX, Icons & a11y    [█████████░]  87/100
+│  Product, Growth & Psychology   [█████████░]  91/100
+├─ Module Breakdown ──────────────────────────────────────────────────────────────
+│  engineering      [█████████░]  94/100
+│  security-store   [██████████]  96/100
+│  performance      [█████████░]  92/100
+│  ui-ux            [█████████░]  90/100
+│  components       [█████████░]  88/100
+│  icons            [████████░░]  79/100  · 1 P2
+│  product          [█████████░]  92/100
+│  marketing        [█████████░]  90/100
+│  psychology       [█████████░]  88/100
+│  a11y-rtl         [█████████░]  91/100
+│  chaos            [█████████░]  89/100
+│  states-lists     [█████████░]  90/100
+│  motion           [█████████░]  87/100
+│  database         [██████████]  95/100
+│  parity           [█████████░]  93/100
+╰─ Release Readiness: 🟡 RELEASE WITH MINOR NOTES
 ```
 
-### AI Agent Clients + Terminal CLI
-```sh
-# All 4 clients (Antigravity, Cursor, Codex, Claude Code) + standalone CLI
-sh tools/mobile-app-review/install.sh all
+### 2. Standalone Terminal Audit (`mobile-review-prep --dir <app>`)
 
-# Or via the unified toolkit installer
-./install.sh --only mobile-app-review --clients all --force
-
-# Online one-liner (no clone required)
-curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/mobile-app-review/install.sh \
-  | sh -s -- all
-```
-
-Verify in any terminal:
-```sh
-mobile-review-prep --version
+```text
+╭─ Mobile App Review Prep (360°) ──── 🔴 DO NOT RELEASE — SECURITY / STORE BLOCKER
+│  Topology      kmp-multiplatform  targets: android, ios  stacks: compose-multiplatform, kmp, kotlin-android
+│  UI Stack      compose-multiplatform
+│  Profile       ✓ .mobile-review.json  (domain=fintech · rtl=on · persian=on)
+│  Focus         states-lists, motion, database  (mode=full)
+│  Load Refs     references/13-states-shimmers-lists-paging.md, references/14-animations-jank-motion.md, references/15-database-tables-migrations.md
+│  Static Grade  Grade D  [██████░░░░░░]  50/100  (2 P0 blocker(s) -> max 50)
+├─ Screen & Sheet State Inventory (2 total · 1 incomplete) ───────────────────────
+│  [L·E·O·TP] FeedScreen               composeApp/src/commonMain/kotlin/FeedScreen.kt:4
+│  Legend: L=Load · S=Shimmer · E=Empty · R=Error · O=Offline · F=PTR · T=Retry · P=Preview
+├─ Database Inventory (3 tables · 1 migrations) ──────────────────────────────────
+│  [Room @Entity    ] orders                   composeApp/src/commonMain/kotlin/FeedScreen.kt:13
+│  [SQL (.sqm)      ] wallet_tx                composeApp/src/commonMain/sqldelight/demo/1.sqm:1
+│  [Migration       ] SQLDelight .sqm          composeApp/src/commonMain/sqldelight/demo/1.sqm:1
+╰─ 💡 Run `--checklist <module>` in terminal, or pair with `mobile-app-review` skill for L2 visual/UX/psychology review.
 ```
 
 ---
 
 ## 15 Modular Domains (`--focus`) — Call Any Single Domain or Combine Freely
 
+Progressive Disclosure ensures zero wasted tokens: invoking `--focus icons` or `--focus motion` scans **only** that module and loads **only** its single matching `references/*.md` file.
+
 | `#` | Focus ID (`--focus`) | Reference Checklist | Covers |
 | :---: | --- | --- | --- |
-| 1 | `engineering` | [`references/01-engineering-architecture.md`](references/01-engineering-architecture.md) | Architecture, Concurrency, Compose/SwiftUI, KMP `commonMain`/`expect-actual`, Swift-Android guards, tests |
-| 2 | `security-store` | [`references/02-security-privacy-store.md`](references/02-security-privacy-store.md) | OWASP MASVS, Keychain/Keystore, `PrivacyInfo.xcprivacy`, App Store & Google Play rejection guards |
+| 1 | `engineering` | [`references/01-engineering-architecture.md`](references/01-engineering-architecture.md) | Architecture, Concurrency, Compose/SwiftUI, KMP `commonMain`/`expect-actual`, Swift-Android `#if os(Android)` guards, tests |
+| 2 | `security-store` | [`references/02-security-privacy-store.md`](references/02-security-privacy-store.md) | OWASP MASVS, Keychain/Keystore, `FLAG_SECURE`, `PrivacyInfo.xcprivacy`, App Store & Google Play rejection guards |
 | 3 | `performance` | [`references/03-performance-stability.md`](references/03-performance-stability.md) | Startup TTID/TTFD, 60/120fps Jank, memory/leaks, battery, network efficiency, disk budget, release controls |
 | 4 | `ui-ux` | [`references/04-design-ui-ux-native.md`](references/04-design-ui-ux-native.md) | Design systems, Dark Mode, Material 3 vs HIG native idioms, keyboard/form ergonomics, Nielsen heuristics |
-| 5 | `components` | [`references/05-components-placement.md`](references/05-components-placement.md) | Thumb Zone map, component selection & placement matrix, Screen State (`Loading`/`Empty`/`Error`) inventory |
+| 5 | `components` | [`references/05-components-placement.md`](references/05-components-placement.md) | Thumb Zone map, component selection & placement matrix (Sheet vs Dialog vs Tab vs FAB vs Snackbar) |
 | 6 | `icons` | [`references/06-iconography.md`](references/06-iconography.md) | Parameter-to-icon decision matrix, Icon+Label, SF/Material Symbols, vector assets, RTL mirroring, a11y icons |
 | 7 | `product` | [`references/07-product-monetization.md`](references/07-product-monetization.md) | User journeys, Onboarding/TTV, Paywall, StoreKit/Play Billing, notifications, support, business edge cases |
 | 8 | `marketing` | [`references/08-marketing-growth-analytics.md`](references/08-marketing-growth-analytics.md) | Analytics QA, event schema, attribution/deep links, ASO, In-App Review, A/B testing, microcopy |
@@ -69,13 +111,70 @@ mobile-review-prep --version
 
 ---
 
-## Standalone Terminal Usage (Zero AI Agent)
+## Installation & Verification
+
+**Prerequisites:** macOS or Linux (`sh`) and `Python 3.9+` (stdlib only).
+
+### Option 1 — Local Clone (Offline)
 
 ```sh
-# Full 360° static pre-audit in terminal (auto-detects Kotlin, Swift, KMP/CMP, or Swift-Android)
+# 1) Plain terminal CLI + offline checklists ONLY (no AI agent files installed)
+sh tools/mobile-app-review/install.sh cli
+# Or via root installer:
+./install.sh --only mobile-app-review --clients cli
+
+# 2) Individual AI clients (+ standalone CLI)
+sh tools/mobile-app-review/install.sh agy      # -> ~/.gemini/config/skills/mobile-app-review/
+sh tools/mobile-app-review/install.sh claude   # -> ~/.claude/skills/mobile-app-review/ (/mobile-app-review)
+sh tools/mobile-app-review/install.sh cursor   # -> ~/.cursor/skills/mobile-app-review/
+sh tools/mobile-app-review/install.sh codex    # -> ~/.agents/skills/mobile-app-review/
+
+# 3) All 4 AI clients (Antigravity, Cursor, Codex, Claude Code) + standalone CLI
+sh tools/mobile-app-review/install.sh --force all
+# Or via unified toolkit installer:
+./install.sh --only mobile-app-review --clients all --force
+```
+
+### Option 2 — Online One-Liner (No Clone Required)
+
+```sh
+# Standalone terminal CLI only
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/mobile-app-review/install.sh \
+  | sh -s -- cli
+
+# All 4 AI clients + standalone CLI (optionally pin a release tag with --ref mobile-app-review/v1.1.0)
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/mobile-app-review/install.sh \
+  | sh -s -- all
+```
+
+### Environment Overrides & Verification
+- `MOBILE_REVIEW_BIN_DIR` — CLI symlink target dir (default: `~/.local/bin`)
+- `MOBILE_REVIEW_SHARE_DIR` — Offline CLI bundle & checklists dir (default: `~/.local/share/mobile-app-review`)
+- `CLAUDE_CONFIG_DIR` — Claude Code root dir (default: `~/.claude`)
+
+Ensure `~/.local/bin` is on your `PATH`, then verify in any terminal:
+```sh
+command -v mobile-review-prep
+mobile-review-prep --version
+sh tools/mobile-app-review/examples/score-demo.sh
+```
+
+### Clean Uninstall / Rollback
+```sh
+rm -rf ~/.local/bin/mobile-review-prep ~/.local/share/mobile-app-review \
+  ~/.gemini/config/skills/mobile-app-review ~/.cursor/skills/mobile-app-review \
+  ~/.agents/skills/mobile-app-review "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/mobile-app-review"
+```
+
+---
+
+## Standalone Terminal & CI Usage (Zero AI Agent)
+
+```sh
+# Full 360° static audit (auto-detects Kotlin, Swift, KMP/CMP, or Swift-Android)
 mobile-review-prep --dir /path/to/mobile-app
 
-# Call ONE specific domain surgically
+# Call ONE specific domain surgically (or combine any subset)
 mobile-review-prep --dir /path/to/app --focus icons
 mobile-review-prep --dir /path/to/app --focus states-lists
 mobile-review-prep --dir /path/to/app --focus motion
@@ -85,34 +184,65 @@ mobile-review-prep --dir /path/to/app --focus components,icons,a11y-rtl
 # Dual-repo Android <-> iOS Parity Check
 mobile-review-prep --android /path/to/android-app --ios /path/to/ios-app --mode parity
 
-# Export clean Markdown or JSON, track regressions against a previous baseline, or gate CI
+# Export Markdown report, save JSON baseline, track score deltas & gate CI pipelines
 mobile-review-prep --dir . --format markdown > mobile-audit.md
 mobile-review-prep --dir . --json > baseline.json
 mobile-review-prep --dir . --baseline baseline.json --fail-on p0
 
 # Index screenshots + ingest optional SARIF / Android Lint XML / JUnit test reports
-mobile-review-prep --dir . --screenshots ./screenshots --sarif detekt.sarif --lint-xml lint-results.xml
+mobile-review-prep --dir . --screenshots ./screenshots --sarif detekt.sarif --lint-xml lint-results.xml --junit tests.xml
 
-# Print any offline domain checklist straight in your terminal
-mobile-review-prep --checklist icons
-mobile-review-prep --checklist components,psychology
-
-# Deterministic A–F Grade + 4-Team Executive Scorecard
-sh tools/mobile-app-review/examples/score-demo.sh
+# Print any offline checklist directly in your terminal
+mobile-review-prep --checklist motion
+mobile-review-prep --checklist database,states-lists
 ```
+
+---
+
+## Complete CLI Switches Reference
+
+| Switch | Description |
+| --- | --- |
+| `-V`, `--version` | Print version (`mobile-review-prep 1.1.0`) |
+| `--dir DIR` | Project root (single-platform, KMP/CMP, Swift-Android/Skip, or monorepo; default `.`) |
+| `--android DIR` / `--ios DIR` | Separate Android & iOS roots for dual-repo auditing & `parity` |
+| `--paths PATHS...` | Restrict audit to specific screens, features, or files |
+| `--mode PRESET` | `quick`, `tech`, `design`, `growth`, `release`, `parity`, `full` *(default)* |
+| `--focus LIST` | Comma-separated module IDs (1 to 15) overriding `--mode`, or `all` |
+| `--config PATH` / `--no-config` | Load custom `.mobile-review.json` or ignore project profile |
+| `--screenshots DIR` | Repeatable directory of screenshots/snapshots for L2 visual indexing & Android/iOS pairing |
+| `--sarif FILE` / `--lint-xml FILE` / `--junit FILE` | Repeatable optional L3 report ingestion (Detekt, SwiftLint, Semgrep, Android Lint, Gradle/Maestro/XCUITest) |
+| `--baseline FILE` | Compare against a previous `--json` output (prints score delta, resolved & new findings) |
+| `--checklist MODULE` | Print bundled offline Markdown checklist(s) directly in terminal (`icons`, `motion,database`, or `all`) |
+| `--score JSON` | Compute deterministic A–F Grade + 4-Team Scorecard (supports `null`/`"N/A"`, `--blockers`, `--majors`, `--minors`, `--block-release`) |
+| `--format FMT` / `--json` | `terminal` *(default)*, `markdown`, or `json` |
+| `--fail-on LVL` | CI gate exiting with code `2` when findings meet `p0`, `p1`, or `p2` *(default `none`)* |
+| `--color` / `--no-color` | Force or disable ANSI colors (also respects `NO_COLOR`) |
 
 ---
 
 ## Optional Project Profile (`.mobile-review.json` & `.mobile-review.md`)
 
-Drop [`.mobile-review.json`](examples/mobile-review.example.json) (and optional [`.mobile-review.md`](examples/mobile-review.example.md)) in your repo root to tune rules by app domain (`fintech`, `edtech`, `ecommerce`, `social`, `health`, `general`), RTL/Persian digit rules, IAP/Auth flags, custom analytics wrappers, and ignored paths/rules.
+Drop [`.mobile-review.json`](examples/mobile-review.example.json) and/or [`.mobile-review.md`](examples/mobile-review.example.md) in your repository root to tailor checks by `domain` (`fintech`, `edtech`, `ecommerce`, `social`, `health`, `general`), `rtlSupport`, `persianDigits`, `hasIap`, `hasAuth`, custom `analyticsWrappers`, `ignorePaths`, and `ignoreRules`.
 
 ---
 
-## Agent Skill Prompts (Antigravity · Claude Code · Cursor · Codex)
+## Using `mobile-app-review` in Chat (Antigravity · Claude Code · Cursor · Codex)
 
-- **Full 360° audit:** *"Use `mobile-app-review` (`full`) on this repo and give me a 4-team executive scorecard."*
-- **Single-domain surgical audit:** *"Use `mobile-app-review` with `--focus icons,components` on these screenshots and screens."*
-- **Pre-release store check:** *"Use `mobile-app-review` (`release`) to audit App Store & Google Play rejection risks."*
-- **Cross-platform parity:** *"Use `mobile-app-review` (`parity`) across `./android` and `./ios` to find analytics, deep-link, and copy drift."*
-- **Claude Code slash command:** `/mobile-app-review`
+The skill automatically matches your prompt language (Persian, English, etc.) while keeping code identifiers and paths in English. In **Claude Code CLI**, invoke it directly with `/mobile-app-review`.
+
+### Ready-to-Use Prompt Recipes
+- **Full 360° App Review:**
+  > Use `mobile-app-review` (`full`) on this repo and produce a 4-team executive scorecard plus prioritized P0–P3 findings.
+- **Exhaustive Screen/Sheet States, Shimmers & Paging Audit:**
+  > Use `mobile-app-review` with `--focus states-lists` to audit every screen and bottom sheet for Loading, Shimmer, Empty, Error, Offline, Pull-to-Refresh, Retry, LazyColumn keys/contentType, and 120Hz iOS smoothness.
+- **Animations, Jank, Skiko iOS Battery & Motion Roadmap:**
+  > Use `mobile-app-review` with `--focus motion` to audit Composition/Layout/Draw phases, Skiko iOS `InfiniteTransition` leaks, Persian RTL transitions, Reduce Motion, Predictive Back, and produce a Fix / Improve / Add motion roadmap.
+- **Database Tables & Migrations Audit:**
+  > Use `mobile-app-review` with `--focus database` to audit all Room/SQLDelight/CoreData/SwiftData tables, foreign-key indices, column types, and migration safety.
+- **UI/UX Components, Iconography & Visual Screenshot Review:**
+  > Use `mobile-app-review` with `--focus ui-ux,components,icons,psychology` on this repo and `--screenshots ./screenshots` to review Thumb Zone placement, icon parameters, Material 3 vs HIG fidelity, and dark patterns.
+- **Pre-Release Store Rejection Check (App Store & Google Play):**
+  > Use `mobile-app-review` (`release`) to audit App Store & Google Play rejection risks, privacy manifests, IAP Restore Purchases, and Account Deletion.
+- **Cross-Platform Parity Audit (Android ↔ iOS):**
+  > Use `mobile-app-review` (`parity`) across `./android` and `./ios` to find analytics naming drift, deep-link mismatches, and localization divergence.

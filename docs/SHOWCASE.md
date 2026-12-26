@@ -17,6 +17,7 @@ See what every tool in **AI Agent Toolkit** actually looks like in your terminal
 | 5 | **[`phased-plan`](#5-phased-plan--multi-phase-progress-dashboard--structural-checks)** | Tracks multi-phase feature plans (`status`), validates line budgets & links (`check`), syncs `progress.md`, and copies fresh-session prompts. | [`tools/phased-plan/`](../tools/phased-plan/README.md) |
 | 6 | **[`file-outline`](#6-file-outline--outline-first--slice-code-discovery)** | Extracts declaration signatures & approximate line spans so agents read targeted slices instead of dumping whole files into context. | [`tools/file-outline/`](../tools/file-outline/README.md) |
 | 7 | **[`ripgrep` (`rg`)](#7-ripgrep-rg--focused-log--code-search-optional-integration)** | Finds exact literal error lines with minimal surrounding context instead of reading megabyte build logs. | [`integrations/ripgrep/`](../integrations/ripgrep/README.md) |
+| 8 | **[`mobile-review-prep`](#8-mobile-review-prep--360-mobile-app-audit-cli--4-team-scorecard)** | Audits Kotlin Android, Swift iOS, KMP/CMP & Swift-Android across 15 surgical `--focus` modules (incl. `states-lists`, `motion`, `database`, `icons`, `parity`) in plain terminals or AI agents. | [`tools/mobile-app-review/`](../tools/mobile-app-review/README.md) |
 
 ---
 
@@ -315,3 +316,38 @@ fun two() {
 ```
 
 → Full optional integrations list (`Context Mode MCP`, `RTK`, `Graphify`, `ripgrep`): [`integrations/README.md`](../integrations/README.md)
+
+---
+
+## 8. `mobile-review-prep` — 360° Mobile App Audit CLI & 4-Team Scorecard
+
+**Command:** `sh tools/mobile-app-review/examples/score-demo.sh`
+
+```text
+╭─ Mobile App Review · Full 360° Audit ─────────────── 🟡 RELEASE WITH MINOR NOTES
+│  Grade       Grade A  [███████████░]  91/100
+├─ 4-Team Executive Breakdown ────────────────────────────────────────────────────
+│  Engineering & Performance      [█████████░]  93/100
+│  Security, Privacy & Store      [██████████]  96/100
+│  Design, UI/UX, Icons & a11y    [█████████░]  87/100
+│  Product, Growth & Psychology   [█████████░]  91/100
+├─ Module Breakdown ──────────────────────────────────────────────────────────────
+│  engineering      [█████████░]  94/100
+│  security-store   [██████████]  96/100
+│  performance      [█████████░]  92/100
+│  ui-ux            [█████████░]  90/100
+│  components       [█████████░]  88/100
+│  icons            [████████░░]  79/100  · 1 P2
+│  product          [█████████░]  92/100
+│  marketing        [█████████░]  90/100
+│  psychology       [█████████░]  88/100
+│  a11y-rtl         [█████████░]  91/100
+│  chaos            [█████████░]  89/100
+│  states-lists     [█████████░]  90/100
+│  motion           [█████████░]  87/100
+│  database         [██████████]  95/100
+│  parity           [█████████░]  93/100
+╰─ Release Readiness: 🟡 RELEASE WITH MINOR NOTES
+```
+
+→ Full docs, all 15 `--focus` modules, and standalone terminal / multi-client install guide: [`tools/mobile-app-review/README.md`](../tools/mobile-app-review/README.md)
