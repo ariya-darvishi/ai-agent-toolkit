@@ -76,6 +76,33 @@ Works **100% standalone in any plain terminal or CI/CD pipeline (zero AI agent r
 ╰─ 💡 Run `--checklist <module>` in terminal, or pair with `mobile-app-review` skill for L2 visual/UX/psychology review.
 ```
 
+### 3. OSS Tool Health Check (`mobile-review-prep --doctor --dir <app>`)
+
+```text
+╭─ Mobile Review · OSS Tool Doctor ──────────────────────────── ● 6/11 installed
+│  Topology      kmp-multiplatform  targets: android, ios
+├─ Code & Compose ────────────────────────────────────────────────────────────────
+│  ● detekt       [auto-run]  installed  · focus: engineering,performance
+│  ● swiftlint    [auto-run]  installed  · focus: engineering,ui-ux
+│  ○ periphery    [auto-run]  missing    · brew install peripheryapp/periphery/periphery
+├─ Security & Secrets ────────────────────────────────────────────────────────────
+│  ● semgrep      [auto-run]  installed  · focus: security-store
+│  ● gitleaks     [auto-run]  installed  · focus: security-store
+│  ○ trivy        [auto-run]  missing    · brew install trivy
+├─ E2E, Snapshots & Chaos ────────────────────────────────────────────────────────
+│  ● maestro      [report]    installed  · focus: states-lists,chaos
+│  ○ mitmproxy    [report]    missing    · brew install mitmproxy
+├─ Platform & Release ────────────────────────────────────────────────────────────
+│  ● adb          [report]    installed  · focus: performance,chaos
+│  ○ xcrun        [report]    missing    · xcode-select --install
+│  ○ fastlane     [report]    missing    · brew install fastlane
+├─ Quick Integration Commands ────────────────────────────────────────────────────
+│  Auto-ingest reports:  mobile-review-prep --dir . --auto-reports
+│  Run installed OSS:    mobile-review-prep --dir . --run-tools
+│  CI pipeline recipe:   tools/mobile-app-review/examples/oss-pipeline.sh
+╰─ 💡 All OSS integrations are 100% optional & fail-open; core CLI always runs with 0 deps.
+```
+
 ---
 
 ## 15 Modular Domains (`--focus`) — Call Any Single Domain or Combine Freely
@@ -223,8 +250,21 @@ mobile-review-prep --dir . --format markdown > mobile-audit.md
 mobile-review-prep --dir . --json > baseline.json
 mobile-review-prep --dir . --baseline baseline.json --fail-on p0
 
-# Index screenshots + ingest optional SARIF / Android Lint XML / JUnit test reports
-mobile-review-prep --dir . --screenshots ./screenshots --sarif detekt.sarif --lint-xml lint-results.xml --junit tests.xml
+# Auto-discover standard OSS reports (Detekt/SwiftLint/Semgrep/Lint/JUnit/ComposeMetrics/Gitleaks/Trivy/MobSF/Snapshots)
+mobile-review-prep --dir . --auto-reports
+
+# Check which local OSS tools are installed for this project's topology + copy-paste recipes
+mobile-review-prep --dir . --doctor
+
+# Opt-in: safely run installed allowlisted OSS analyzers (shell=False, 120s timeout, fail-open)
+mobile-review-prep --dir . --run-tools
+mobile-review-prep --dir . --run-tools semgrep,gitleaks,swiftlint --fail-on p0
+
+# Explicit report flags + Compose Compiler Metrics + screenshots
+mobile-review-prep --dir . --screenshots ./screenshots --sarif detekt.sarif --lint-xml lint-results.xml --junit tests.xml --compose-metrics build/compose_metrics --gitleaks gitleaks.json --trivy trivy.json --mobsf mobsf.json
+
+# Ready-to-use CI / local OSS pipeline script
+sh tools/mobile-app-review/examples/oss-pipeline.sh /path/to/app
 
 # Print any offline checklist directly in your terminal
 mobile-review-prep --checklist motion
@@ -237,7 +277,7 @@ mobile-review-prep --checklist database,states-lists
 
 | Switch | Description |
 | --- | --- |
-| `-V`, `--version` | Print version (`mobile-review-prep 1.1.0`) |
+| `-V`, `--version` | Print version (`mobile-review-prep 1.2.0`) |
 | `--dir DIR` | Project root (single-platform, KMP/CMP, Swift-Android/Skip, or monorepo; default `.`) |
 | `--android DIR` / `--ios DIR` | Separate Android & iOS roots for dual-repo auditing & `parity` |
 | `--paths PATHS...` | Restrict audit to specific screens, features, or files |
@@ -246,6 +286,11 @@ mobile-review-prep --checklist database,states-lists
 | `--config PATH` / `--no-config` | Load custom `.mobile-review.json` or ignore project profile |
 | `--screenshots DIR` | Repeatable directory of screenshots/snapshots for L2 visual indexing & Android/iOS pairing |
 | `--sarif FILE` / `--lint-xml FILE` / `--junit FILE` | Repeatable optional L3 report ingestion (Detekt, SwiftLint, Semgrep, Android Lint, Gradle/Maestro/XCUITest) |
+| `--compose-metrics PATH` | Repeatable Compose Compiler Metrics file or directory (`*-classes.txt`, `*-composables.txt`) for unstable/non-skippable detection |
+| `--gitleaks FILE` / `--trivy FILE` / `--mobsf FILE` | Repeatable optional JSON security/CVE/MobSF report ingestion (secrets stay redacted; 20MB cap) |
+| `--auto-reports` | Auto-discover all standard OSS reports & snapshot directories under the repo (fail-open, symlink-safe) |
+| `--doctor` | Render an OSS Tool Health Card for the detected topology with install & run recipes (`--json` supported) |
+| `--run-tools [LIST]` | Opt-in, strict-allowlist (`semgrep,gitleaks,trivy,swiftlint,detekt,periphery`), `shell=False` local runner feeding directly into the report |
 | `--baseline FILE` | Compare against a previous `--json` output (prints score delta, resolved & new findings) |
 | `--checklist MODULE` | Print bundled offline Markdown checklist(s) directly in terminal (`icons`, `motion,database`, or `all`) |
 | `--score JSON` | Compute deterministic A–F Grade + 4-Team Scorecard (supports `null`/`"N/A"`, `--blockers`, `--majors`, `--minors`, `--block-release`) |

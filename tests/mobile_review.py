@@ -30,7 +30,7 @@ def main():
             return p.stdout
 
         # 0. Version & offline terminal --checklist
-        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.1.0"
+        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.2.0"
         chk = run(PY, SCRIPT, "--checklist", "icons")
         assert "Parameter-to-Icon Decision Matrix" in chk and "RTL Mirroring" in chk
         assert "Skiko iOS" in run(PY, SCRIPT, "--checklist", "motion")
@@ -345,11 +345,91 @@ def main():
         } <= db_rules
         assert len(db_res["dbInventory"]["tables"]) >= 3 and len(db_res["dbInventory"]["migrations"]) >= 1
 
+        # 6d. v1.2.0 OSS integrations: --auto-reports (ComposeMetrics, Gitleaks, Trivy, MobSF, SARIF, Lint, JUnit, Snapshots), --doctor & safe --run-tools
+        oss_app = home / "oss-integration-app"
+        for sub in (
+            "app/src/main/java/demo",
+            "build/reports/compose_metrics",
+            "reports",
+            "app/src/test/snapshots",
+        ):
+            (oss_app / sub).mkdir(parents=True)
+        (oss_app / "app/build.gradle.kts").write_text('plugins { id("com.android.application") }\n', encoding="utf-8")
+        (oss_app / "app/src/main/java/demo/Clean.kt").write_text("package demo\nfun ok() = 1\n", encoding="utf-8")
+        (oss_app / "app/src/test/snapshots/feed_android_dark.png").write_bytes(b"\x89PNG\r\n")
+        (oss_app / "build/reports/compose_metrics/app-classes.txt").write_text(
+            "unstable class FeedUiState {\n  unstable val items: List<String>\n}\n", encoding="utf-8"
+        )
+        (oss_app / "build/reports/compose_metrics/app-composables.txt").write_text(
+            "restartable fun FeedRow(\n  unstable state: FeedUiState\n)\n", encoding="utf-8"
+        )
+        (oss_app / "reports/gitleaks.json").write_text(
+            json.dumps([{"RuleID": "generic-api-key", "File": "Config.kt", "StartLine": 12, "Description": "Generic API Key"}]),
+            encoding="utf-8",
+        )
+        (oss_app / "reports/trivy.json").write_text(
+            json.dumps({"Results": [{"Target": "gradle.lockfile", "Vulnerabilities": [{"VulnerabilityID": "CVE-2026-0001", "PkgName": "demo-lib", "InstalledVersion": "1.0.0", "FixedVersion": "1.0.2", "Severity": "HIGH"}]}]}),
+            encoding="utf-8",
+        )
+        (oss_app / "reports/mobsf.json").write_text(
+            json.dumps({"manifest_analysis": [{"rule": "android_debug", "severity": "warning", "title": "Backup enabled"}]}),
+            encoding="utf-8",
+        )
+        (oss_app / "reports/detekt.sarif").write_text(
+            json.dumps({"runs": [{"tool": {"driver": {"name": "Detekt"}}, "results": [{"ruleId": "LongMethod", "level": "warning", "message": {"text": "Too long"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "Clean.kt"}, "region": {"startLine": 2}}}]}]}]}),
+            encoding="utf-8",
+        )
+        auto_res = json.loads(run(PY, SCRIPT, "--dir", oss_app, "--auto-reports", "--json"))
+        ext_r = auto_res["externalReports"]
+        assert auto_res["screenshots"]["count"] == 1
+        assert ext_r["composeMetrics"]["unstableClasses"] == ["FeedUiState"]
+        assert ext_r["composeMetrics"]["nonSkippableComposables"] == ["FeedRow"]
+        assert {"ComposeMetrics", "Gitleaks", "Trivy", "MobSF", "Detekt"} <= set(ext_r["tools"].keys())
+        # --fail-on p0 must trigger on external Gitleaks P0 even when built-in static findings are 0
+        run(PY, SCRIPT, "--dir", oss_app, "--auto-reports", "--fail-on", "p0", expect_rc=2)
+        oss_term = run(PY, SCRIPT, "--dir", oss_app, "--auto-reports")
+        assert "OSS & External Reports" in oss_term and "1 unstable class(es)" in oss_term
+        oss_md = run(PY, SCRIPT, "--dir", oss_app, "--auto-reports", "--format", "markdown")
+        assert "## OSS & External Reports" in oss_md and "Compose Compiler Metrics" in oss_md
+
+        # --doctor card & JSON (Android-only topology excludes iOS-only swiftlint/periphery)
+        doc_json = json.loads(run(PY, SCRIPT, "--dir", oss_app, "--doctor", "--json"))
+        doc_ids = {t["id"] for t in doc_json["tools"]}
+        assert "detekt" in doc_ids and "gitleaks" in doc_ids and "periphery" not in doc_ids
+        doc_term = run(PY, SCRIPT, "--dir", oss_app, "--doctor")
+        assert "Mobile Review · OSS Tool Doctor" in doc_term
+
+        # --run-tools: unknown tool rejected; mock allowlisted binary executed safely with shell=False
+        run(PY, SCRIPT, "--dir", oss_app, "--run-tools", "rm -rf /", expect_rc=1)
+        fake_bin = home / "fake-bin"
+        fake_bin.mkdir()
+        fake_gl = fake_bin / "gitleaks"
+        fake_gl.write_text(
+            "#!/bin/sh\n"
+            "out=''\n"
+            "while [ \"$#\" -gt 0 ]; do\n"
+            "  if [ \"$1\" = '--report-path' ]; then out=\"$2\"; shift 2; else shift; fi\n"
+            "done\n"
+            "printf '[{\"RuleID\":\"mock-secret\",\"File\":\"A.kt\",\"StartLine\":1,\"Description\":\"Mock leak\"}]' > \"$out\"\n",
+            encoding="utf-8",
+        )
+        fake_gl.chmod(0o755)
+        rt_env = dict(env)
+        rt_env["PATH"] = str(fake_bin) + os.pathsep + env["PATH"]
+        p_rt = subprocess.run(
+            [PY, str(SCRIPT), "--dir", str(oss_app), "--run-tools", "gitleaks", "--json"],
+            cwd=ROOT, env=rt_env, capture_output=True, text=True, timeout=60,
+        )
+        assert p_rt.returncode == 0, p_rt.stderr
+        rt_data = json.loads(p_rt.stdout)
+        assert rt_data["externalReports"]["runTools"][0]["status"] == "ok"
+        assert any(f["rule"] == "mock-secret" for f in rt_data["externalReports"]["findings"])
+
         # 7. Standalone `cli`-only install (no AI agents) + root `--clients cli` + full 4-client install
         run("sh", "install.sh", "--only", "mobile-app-review", "--clients", "cli")
         cli_bin = home / ".local/bin/mobile-review-prep"
         assert cli_bin.exists()
-        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.1.0"
+        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.2.0"
         assert "RTL Mirroring" in run(str(cli_bin), "--checklist", "icons")
         assert not (home / ".gemini/config/skills/mobile-app-review").exists()
         assert not (home / ".cursor/skills/mobile-app-review").exists()
@@ -365,7 +445,7 @@ def main():
             assert len(list((skill_root / "references").glob("*.md"))) == 15
             assert (skill_root / "scripts/mobile-review-prep.py").is_file()
 
-        print("OK  mobile-app-review v1.1.0 (4 topologies, 15 modules incl. states-lists/motion/database, parity, symlink guard, cli & all 4 clients)")
+        print("OK  mobile-app-review v1.2.0 (4 topologies, 15 modules, --auto-reports, ComposeMetrics/Gitleaks/Trivy/MobSF, --doctor, --run-tools, parity, symlink guard & 4 clients)")
 
 
 if __name__ == "__main__":

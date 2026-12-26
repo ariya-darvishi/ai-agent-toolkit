@@ -350,4 +350,22 @@ fun two() {
 ╰─ Release Readiness: 🟡 RELEASE WITH MINOR NOTES
 ```
 
-→ Full docs, all 15 `--focus` modules, and standalone terminal / multi-client install guide: [`tools/mobile-app-review/README.md`](../tools/mobile-app-review/README.md)
+→ Full docs, all 15 `--focus` modules, `--doctor`, `--auto-reports`, opt-in `--run-tools`, and standalone terminal / multi-client install guide: [`tools/mobile-app-review/README.md`](../tools/mobile-app-review/README.md)
+
+### OSS Tool Doctor (`mobile-review-prep --doctor --dir .`)
+
+```text
+╭─ Mobile Review · OSS Tool Doctor ──────────────────────────── ● 6/11 installed
+│  Topology      kmp-multiplatform  targets: android, ios
+├─ Code & Compose ────────────────────────────────────────────────────────────────
+│  ● detekt       [auto-run]  installed  · focus: engineering,performance
+│  ● swiftlint    [auto-run]  installed  · focus: engineering,ui-ux
+├─ Security & Secrets ────────────────────────────────────────────────────────────
+│  ● semgrep      [auto-run]  installed  · focus: security-store
+│  ● gitleaks     [auto-run]  installed  · focus: security-store
+│  ○ trivy        [auto-run]  missing    · brew install trivy
+├─ Quick Integration Commands ────────────────────────────────────────────────────
+│  Auto-ingest reports:  mobile-review-prep --dir . --auto-reports
+│  Run installed OSS:    mobile-review-prep --dir . --run-tools
+╰─ 💡 All OSS integrations are 100% optional & fail-open; core CLI always runs with 0 deps.
+```

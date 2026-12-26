@@ -15,12 +15,26 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
 | [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
-| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.1.0` | `mobile-app-review/v1.1.0` | `mobile-review-prep --version` |
+| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.2.0` | `mobile-app-review/v1.2.0` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[mobile-app-review/v1.2.0]` — 2026-12-26
+
+### Added
+- **Zero-friction Open-Source Ecosystem Integration in `mobile-review-prep`:**
+  - **`--auto-reports`:** Automatically discovers standard OSS report artifacts & snapshot dirs across the repo (SARIF from Detekt/SwiftLint/Semgrep, Android Lint XML, JUnit/Maestro XML, Compose Compiler Metrics, Gitleaks/Trivy/MobSF JSON, and Paparazzi/Roborazzi/`__Snapshots__`/screenshots folders) with symlink guards and 20MB safety caps.
+  - **First-class Compose Compiler Metrics parser (`--compose-metrics`):** Parses `*-classes.txt` and `*-composables.txt` to surface `unstable` classes and `non-skippable` restartable composables directly in the report.
+  - **First-class Security/CVE/MobSF parsers (`--gitleaks`, `--trivy`, `--mobsf`):** Normalizes findings cleanly (redacting raw secret values) and enforces `--fail-on` CI gates across both built-in static and external OSS findings.
+  - **`--doctor`:** Topology-aware OSS Tool Health Card showing installed vs. missing tools (`detekt`, `swiftlint`, `periphery`, `semgrep`, `gitleaks`, `trivy`, `maestro`, `mitmproxy`, `adb`, `xcrun`, `fastlane`) with copy-paste install & run recipes.
+  - **Opt-in safe `--run-tools [LIST]`:** Strict allowlist (`semgrep`, `gitleaks`, `trivy`, `swiftlint`, `detekt`, `periphery`), `shell=False`, 120s timeout, fail-open execution into temporary directories without touching repo files.
+  - Reference CI/local pipeline script [`tools/mobile-app-review/examples/oss-pipeline.sh`](tools/mobile-app-review/examples/oss-pipeline.sh) and upgraded terminal/Markdown OSS report cards.
+- Full offline tests for `--auto-reports`, Compose Compiler Metrics, Gitleaks/Trivy/MobSF parsers, `--doctor`, and `--run-tools` allowlist + mock executable execution in [`tests/mobile_review.py`](tests/mobile_review.py).
 
 ---
 

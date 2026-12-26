@@ -15,7 +15,7 @@ mobile-review-prep --dir . --mode full
 - **Single-domain surgical call:** pass `--focus <module>` (or comma list `--focus components,icons,a11y-rtl`) to inspect ONLY the requested module(s).
 - **Team presets (`--mode`):** `quick` (P0/P1 blockers only) · `tech` · `design` · `growth` · `release` · `parity` · `full`.
 - **Dual separate repos:** `mobile-review-prep --android <path> --ios <path> --mode parity` (or `--mode full`).
-- **Optional L2 Visual & L3 Runtime inputs:** pass `--screenshots <dir>`, `--sarif <file>`, `--lint-xml <file>`, `--junit <file>`, `--baseline <prev.json>`.
+- **Optional L2 Visual & L3 OSS/Runtime inputs:** pass `--auto-reports` (auto-discovers Detekt/SwiftLint/Semgrep SARIF, Android Lint XML, JUnit/Maestro XML, Compose Compiler Metrics, Gitleaks/Trivy/MobSF JSON, and Snapshot dirs), or explicit `--screenshots`, `--sarif`, `--lint-xml`, `--junit`, `--compose-metrics`, `--gitleaks`, `--trivy`, `--mobsf`, `--baseline`; run `--doctor` to check installed local OSS tools, or opt into `--run-tools` for allowlisted local analyzers.
 - **Project profile:** inspect `.mobile-review.md` and `.mobile-review.json` (if present) for app `domain` (e.g., `fintech`, `edtech`, `ecommerce`), `rtlSupport`, `persianDigits`, `hasIap`, `hasAuth`, and custom `designSystem` tokens.
 - **Orthogonal topology rule:** NEVER assume `Kotlin == Android` or `Swift == iOS`. Honor `targetPlatforms`, `codeStacks` (`kotlin-android`, `swift-ios`, `kmp`, `compose-multiplatform`, `swift-android`), and `uiFrameworks` reported by `mobile-review-prep`. Skip inapplicable OS rules cleanly (`N/A`).
 

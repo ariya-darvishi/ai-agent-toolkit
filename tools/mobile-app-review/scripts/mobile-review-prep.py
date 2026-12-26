@@ -6,7 +6,7 @@ zero-token pre-scanner & deterministic grader for the `mobile-app-review` Agent 
 Python 3.9+ standard library only. Strictly offline & read-only.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 import argparse
 from collections import Counter, defaultdict
@@ -16,7 +16,10 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 # --- Focus Modules (11 Core Domains + Cross-Platform Parity) ---
@@ -1505,13 +1508,24 @@ def index_screenshots(screenshot_dirs):
     return {"count": len(items), "items": items, "pairedScreens": paired}
 
 
-def parse_external_reports(sarif_paths, lint_xml_paths, junit_paths):
-    if not (sarif_paths or lint_xml_paths or junit_paths):
+def parse_external_reports(
+    sarif_paths,
+    lint_xml_paths,
+    junit_paths,
+    compose_metric_paths=None,
+    gitleaks_paths=None,
+    trivy_paths=None,
+    mobsf_paths=None,
+    discovered=None,
+    run_tool_results=None,
+):
+    if not (sarif_paths or lint_xml_paths or junit_paths or compose_metric_paths or gitleaks_paths or trivy_paths or mobsf_paths or run_tool_results):
         return None
     findings = []
     tools = Counter()
     warnings = []
     test_summary = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+    compose_metrics = {"unstableClasses": [], "nonSkippableComposables": [], "filesParsed": 0}
 
     for sp in sarif_paths or []:
         p = Path(sp)
@@ -1589,13 +1603,433 @@ def parse_external_reports(sarif_paths, lint_xml_paths, junit_paths):
         except Exception as exc:
             warnings.append(f"Failed to parse JUnit XML {jp}: {exc}")
 
+    # Compose Compiler Metrics (*-classes.txt / *-composables.txt)
+    cm_files = []
+    for cp in compose_metric_paths or []:
+        p = Path(cp)
+        if p.is_dir():
+            for fn in sorted(p.rglob("*.txt")):
+                if fn.name.endswith(("-classes.txt", "-composables.txt")) and not fn.is_symlink():
+                    cm_files.append(fn)
+        elif p.is_file():
+            cm_files.append(p)
+        else:
+            warnings.append(f"Compose metrics path not found: {cp}")
+    for cf in cm_files:
+        if cf.stat().st_size > MAX_REPORT_BYTES:
+            warnings.append(f"Compose metrics file exceeds 20MB cap: {cf.name}")
+            continue
+        try:
+            txt = cf.read_text(encoding="utf-8", errors="replace")
+            compose_metrics["filesParsed"] += 1
+            if cf.name.endswith("-classes.txt"):
+                for idx, ln in enumerate(txt.splitlines(), 1):
+                    m = re.match(r"^\s*unstable\s+class\s+([A-Za-z0-9_$.<>]+)", ln)
+                    if m:
+                        cname = m.group(1)
+                        compose_metrics["unstableClasses"].append(cname)
+                        findings.append({
+                            "tool": "ComposeMetrics",
+                            "rule": "unstable_class",
+                            "severity": "P2",
+                            "file": cf.name,
+                            "line": idx,
+                            "message": f"Unstable Compose class `{cname}` causes extra recompositions; annotate @Immutable/@Stable or use ImmutableList",
+                        })
+                        tools["ComposeMetrics"] += 1
+            elif cf.name.endswith("-composables.txt"):
+                for idx, ln in enumerate(txt.splitlines(), 1):
+                    m = re.match(r"^\s*restartable\s+fun\s+([A-Za-z0-9_]+)\s*\(", ln)
+                    if m and "skippable" not in ln.split("fun", 1)[0]:
+                        fname = m.group(1)
+                        compose_metrics["nonSkippableComposables"].append(fname)
+                        findings.append({
+                            "tool": "ComposeMetrics",
+                            "rule": "non_skippable_composable",
+                            "severity": "P2",
+                            "file": cf.name,
+                            "line": idx,
+                            "message": f"Restartable non-skippable composable `{fname}` (unstable param prevents skipping)",
+                        })
+                        tools["ComposeMetrics"] += 1
+        except Exception as exc:
+            warnings.append(f"Failed to parse Compose metrics {cf.name}: {exc}")
+
+    # Gitleaks JSON reports (never echo raw secret values!)
+    for gp in gitleaks_paths or []:
+        p = Path(gp)
+        if not p.is_file():
+            warnings.append(f"Gitleaks JSON not found: {gp}")
+            continue
+        if p.stat().st_size > MAX_REPORT_BYTES:
+            warnings.append(f"Gitleaks JSON exceeds 20MB cap: {gp}")
+            continue
+        try:
+            items = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(items, list):
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    rule_id = str(it.get("RuleID") or it.get("ruleID") or "secret")
+                    fpath = str(it.get("File") or it.get("file") or "")
+                    line = int(it.get("StartLine") or it.get("startLine") or 0)
+                    desc = str(it.get("Description") or "Potential hardcoded secret detected (redacted)")
+                    findings.append({
+                        "tool": "Gitleaks",
+                        "rule": rule_id,
+                        "severity": "P0",
+                        "file": fpath,
+                        "line": line,
+                        "message": desc[:140],
+                    })
+                    tools["Gitleaks"] += 1
+        except Exception as exc:
+            warnings.append(f"Failed to parse Gitleaks JSON {gp}: {exc}")
+
+    # Trivy JSON reports (CVEs & secrets)
+    for tp in trivy_paths or []:
+        p = Path(tp)
+        if not p.is_file():
+            warnings.append(f"Trivy JSON not found: {tp}")
+            continue
+        if p.stat().st_size > MAX_REPORT_BYTES:
+            warnings.append(f"Trivy JSON exceeds 20MB cap: {tp}")
+            continue
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            for res in (doc.get("Results") or []):
+                target = str(res.get("Target") or p.name)
+                for v in (res.get("Vulnerabilities") or []):
+                    sev_raw = str(v.get("Severity") or "MEDIUM").upper()
+                    sev = "P0" if sev_raw == "CRITICAL" else ("P1" if sev_raw == "HIGH" else "P2")
+                    vid = str(v.get("VulnerabilityID") or "CVE")
+                    pkg = str(v.get("PkgName") or "")
+                    inst = str(v.get("InstalledVersion") or "")
+                    fixv = str(v.get("FixedVersion") or "upgrade")
+                    findings.append({
+                        "tool": "Trivy",
+                        "rule": vid,
+                        "severity": sev,
+                        "file": target,
+                        "line": 0,
+                        "message": f"{pkg} {inst} -> fix: {fixv}"[:140],
+                    })
+                    tools["Trivy"] += 1
+                for sec in (res.get("Secrets") or []):
+                    findings.append({
+                        "tool": "Trivy",
+                        "rule": str(sec.get("RuleID") or "secret"),
+                        "severity": "P0",
+                        "file": target,
+                        "line": int(sec.get("StartLine") or 0),
+                        "message": str(sec.get("Title") or "Secret detected by Trivy (redacted)")[:140],
+                    })
+                    tools["Trivy"] += 1
+        except Exception as exc:
+            warnings.append(f"Failed to parse Trivy JSON {tp}: {exc}")
+
+    # MobSF static analysis JSON reports
+    for mp in mobsf_paths or []:
+        p = Path(mp)
+        if not p.is_file():
+            warnings.append(f"MobSF JSON not found: {mp}")
+            continue
+        if p.stat().st_size > MAX_REPORT_BYTES:
+            warnings.append(f"MobSF JSON exceeds 20MB cap: {mp}")
+            continue
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            ma = doc.get("manifest_analysis")
+            if isinstance(ma, dict):
+                ma_items = ma.get("manifest_findings") or []
+            elif isinstance(ma, list):
+                ma_items = ma
+            else:
+                ma_items = []
+            for item in ma_items:
+                if not isinstance(item, dict):
+                    continue
+                sraw = str(item.get("severity") or "warning").lower()
+                if sraw not in ("high", "warning", "error"):
+                    continue
+                sev = "P0" if sraw in ("high", "error") else "P1"
+                findings.append({
+                    "tool": "MobSF",
+                    "rule": str(item.get("rule") or "manifest"),
+                    "severity": sev,
+                    "file": "AndroidManifest.xml / Info.plist",
+                    "line": 0,
+                    "message": str(item.get("title") or item.get("description") or "MobSF finding")[:140],
+                })
+                tools["MobSF"] += 1
+            ca = doc.get("code_analysis")
+            if isinstance(ca, dict):
+                ca_map = ca.get("findings") if isinstance(ca.get("findings"), dict) else ca
+                for rule_id, meta in ca_map.items():
+                    if not isinstance(meta, dict):
+                        continue
+                    md = meta.get("metadata") if isinstance(meta.get("metadata"), dict) else meta
+                    sraw = str(md.get("severity") or "info").lower()
+                    if sraw not in ("high", "warning"):
+                        continue
+                    sev = "P1" if sraw == "high" else "P2"
+                    files_d = meta.get("files") if isinstance(meta.get("files"), dict) else {}
+                    first_file = next(iter(files_d.keys()), "MobSF")
+                    findings.append({
+                        "tool": "MobSF",
+                        "rule": str(rule_id),
+                        "severity": sev,
+                        "file": str(first_file),
+                        "line": 0,
+                        "message": str(md.get("description") or rule_id)[:140],
+                    })
+                    tools["MobSF"] += 1
+        except Exception as exc:
+            warnings.append(f"Failed to parse MobSF JSON {mp}: {exc}")
+
+    findings.sort(key=lambda x: (SEV_RANK.get(x["severity"], 9), x["tool"], x["file"], x["line"]))
     return {
         "tools": dict(tools),
         "findingsCount": len(findings),
         "findings": findings,
         "junit": test_summary if junit_paths else None,
+        "composeMetrics": compose_metrics if compose_metrics["filesParsed"] else None,
+        "discovered": discovered,
+        "runTools": run_tool_results,
         "warnings": warnings,
     }
+
+
+# --- OSS Auto-Discovery, Tool Doctor & Safe Opt-in Runner ---
+
+OSS_TOOL_CATALOG = [
+    {"id": "detekt", "bin": "detekt", "cat": "Code & Compose", "platforms": ("android", "kmp"), "focus": "engineering,performance", "install": "brew install detekt", "run": "detekt --report sarif:build/reports/detekt.sarif", "runner": True},
+    {"id": "swiftlint", "bin": "swiftlint", "cat": "Code & Compose", "platforms": ("ios", "swift-android"), "focus": "engineering,ui-ux", "install": "brew install swiftlint", "run": "swiftlint lint --reporter sarif > reports/swiftlint.sarif", "runner": True},
+    {"id": "periphery", "bin": "periphery", "cat": "Code & Compose", "platforms": ("ios",), "focus": "engineering,performance", "install": "brew install peripheryapp/periphery/periphery", "run": "periphery scan --format json", "runner": True},
+    {"id": "semgrep", "bin": "semgrep", "cat": "Security & Secrets", "platforms": ("android", "ios", "kmp", "swift-android"), "focus": "security-store", "install": "brew install semgrep", "run": "semgrep scan --config auto --sarif --output reports/semgrep.sarif", "runner": True},
+    {"id": "gitleaks", "bin": "gitleaks", "cat": "Security & Secrets", "platforms": ("android", "ios", "kmp", "swift-android"), "focus": "security-store", "install": "brew install gitleaks", "run": "gitleaks detect --no-git -f json -r reports/gitleaks.json", "runner": True},
+    {"id": "trivy", "bin": "trivy", "cat": "Security & Secrets", "platforms": ("android", "ios", "kmp", "swift-android"), "focus": "security-store", "install": "brew install trivy", "run": "trivy fs --scanners vuln,secret -f json -o reports/trivy.json .", "runner": True},
+    {"id": "maestro", "bin": "maestro", "cat": "E2E, Snapshots & Chaos", "platforms": ("android", "ios", "kmp", "swift-android"), "focus": "states-lists,chaos", "install": "curl -Ls https://get.maestro.mobile.dev | bash", "run": "maestro test .maestro/ --format junit --output reports/maestro-junit.xml", "runner": False},
+    {"id": "mitmproxy", "bin": "mitmproxy", "cat": "E2E, Snapshots & Chaos", "platforms": ("android", "ios", "kmp", "swift-android"), "focus": "chaos,security-store", "install": "brew install mitmproxy", "run": "mitmproxy -p 8080", "runner": False},
+    {"id": "adb", "bin": "adb", "cat": "Platform & Release", "platforms": ("android", "kmp", "swift-android"), "focus": "performance,chaos", "install": "brew install --cask android-platform-tools", "run": "adb shell dumpsys gfxinfo <pkg> framestats", "runner": False},
+    {"id": "xcrun", "bin": "xcrun", "cat": "Platform & Release", "platforms": ("ios", "kmp", "swift-android"), "focus": "performance,a11y-rtl", "install": "xcode-select --install", "run": "xcrun simctl io booted screenshot screenshots/screen_ios.png", "runner": False},
+    {"id": "fastlane", "bin": "fastlane", "cat": "Platform & Release", "platforms": ("android", "ios", "kmp", "swift-android"), "focus": "marketing,security-store", "install": "brew install fastlane", "run": "fastlane precheck", "runner": False},
+]
+
+ALLOWED_RUN_TOOLS = {t["id"] for t in OSS_TOOL_CATALOG if t["runner"]}
+
+
+def auto_discover_reports(root_dirs):
+    """Discover standard OSS report artifacts & snapshot dirs safely (symlink-guarded, fail-open)."""
+    found = {
+        "sarif": [],
+        "lint_xml": [],
+        "junit": [],
+        "compose_metrics": [],
+        "gitleaks": [],
+        "trivy": [],
+        "mobsf": [],
+        "screenshots": [],
+    }
+    report_walk_skip = {".git", "node_modules", ".gradle", ".idea", "DerivedData", "Pods", ".venv", "venv", "__pycache__"}
+    seen = {k: set() for k in found}
+
+    def add_unique(bucket, path_obj):
+        s = str(path_obj)
+        if s not in seen[bucket]:
+            seen[bucket].add(s)
+            found[bucket].append(s)
+
+    for rdir in root_dirs:
+        root = Path(rdir).resolve()
+        if not root.is_dir():
+            continue
+        for dp, dns, fns in os.walk(root):
+            dp_path = Path(dp)
+            next_dns = []
+            for d in sorted(dns):
+                if d in report_walk_skip:
+                    continue
+                d_path = dp_path / d
+                if d_path.is_symlink() or not _is_within_root(d_path, root):
+                    continue
+                dl = d.lower()
+                if dl in ("snapshots", "roborazzi", "__snapshots__", "screenshots"):
+                    add_unique("screenshots", d_path)
+                    continue
+                next_dns.append(d)
+            dns[:] = next_dns
+            rel_dir = dp_path.relative_to(root).as_posix().lower()
+            in_report_dir = any(seg in rel_dir for seg in ("report", "test-results", "compose_metrics", "compose-reports", "metrics")) or rel_dir == "."
+            if not in_report_dir:
+                continue
+            for fn in sorted(fns):
+                fp = dp_path / fn
+                if fp.is_symlink() or not _is_within_root(fp, root):
+                    continue
+                fl = fn.lower()
+                if fl.endswith(".sarif"):
+                    add_unique("sarif", fp)
+                elif fl.startswith("lint-results") and fl.endswith(".xml"):
+                    add_unique("lint_xml", fp)
+                elif fl.endswith(".xml") and (fl.startswith("test-") or "junit" in fl or "maestro" in fl):
+                    add_unique("junit", fp)
+                elif fl.endswith(("-classes.txt", "-composables.txt")):
+                    add_unique("compose_metrics", fp)
+                elif fl.endswith(".json") and "gitleaks" in fl:
+                    add_unique("gitleaks", fp)
+                elif fl.endswith(".json") and "trivy" in fl:
+                    add_unique("trivy", fp)
+                elif fl.endswith(".json") and "mobsf" in fl:
+                    add_unique("mobsf", fp)
+    return found
+
+
+def run_oss_doctor(topo):
+    active_tags = set(topo.get("targetPlatforms") or []) | set(topo.get("codeStacks") or [])
+    if not active_tags:
+        active_tags = {"android", "ios"}
+    items = []
+    for t in OSS_TOOL_CATALOG:
+        relevant = bool(active_tags & set(t["platforms"]))
+        if not relevant:
+            continue
+        loc = shutil.which(t["bin"])
+        items.append({
+            "id": t["id"],
+            "category": t["cat"],
+            "installed": bool(loc),
+            "path": loc,
+            "focus": t["focus"],
+            "canAutoRun": t["runner"],
+            "install": t["install"],
+            "run": t["run"],
+        })
+    installed_cnt = sum(1 for x in items if x["installed"])
+    return {
+        "topology": topo["topology"],
+        "targetPlatforms": topo["targetPlatforms"],
+        "installedCount": installed_cnt,
+        "totalCount": len(items),
+        "tools": items,
+    }
+
+
+def render_doctor_card(doc, st):
+    w = 82
+    inst, tot = doc["installedCount"], doc["totalCount"]
+    ratio_badge = st.green(f"✓ {inst}/{tot} installed") if inst >= max(1, tot // 2) else st.yellow(f"● {inst}/{tot} installed")
+    print(card_top("Mobile Review · OSS Tool Doctor", ratio_badge, st, width=w))
+    plats = ", ".join(doc["targetPlatforms"]) or "android, ios"
+    print(card_row("Topology", f"{st.white(doc['topology'])}  {st.dim('targets:')} {st.cyan(plats)}", st))
+    by_cat = defaultdict(list)
+    for t in doc["tools"]:
+        by_cat[t["category"]].append(t)
+    for cat, tlist in by_cat.items():
+        print(card_sec(cat, st, width=w))
+        for t in tlist:
+            dot = st.green("●") if t["installed"] else st.gray("○")
+            name_s = st.white(f"{t['id']:12s}") if t["installed"] else st.dim(f"{t['id']:12s}")
+            auto_tag = st.cyan(" [auto-run]") if t["canAutoRun"] else st.dim(" [report]  ")
+            if t["installed"]:
+                detail = st.green("installed") + st.dim(f"  · focus: {t['focus']}")
+            else:
+                detail = st.dim(f"missing    · {t['install']}")
+            print(card_line(f"{dot} {name_s}{auto_tag}  {detail}", st))
+    print(card_sec("Quick Integration Commands", st, width=w))
+    print(card_line(f"{st.cyan('Auto-ingest reports:')}  {st.white('mobile-review-prep --dir . --auto-reports')}", st))
+    print(card_line(f"{st.cyan('Run installed OSS:  ')}  {st.white('mobile-review-prep --dir . --run-tools')}", st))
+    print(card_line(f"{st.cyan('CI pipeline recipe: ')}  {st.dim('tools/mobile-app-review/examples/oss-pipeline.sh')}", st))
+    print(card_end(st.dim("💡 All OSS integrations are 100% optional & fail-open; core CLI always runs with 0 deps."), st))
+
+
+def run_allowlisted_tools(tool_spec, primary_root, topo, tmp_dir):
+    """Opt-in, strict-allowlist, shell=False runner for fast local OSS analyzers."""
+    root_s = str(Path(primary_root).resolve())
+    tmp_p = Path(tmp_dir)
+    if tool_spec == "auto":
+        active_tags = set(topo.get("targetPlatforms") or []) | set(topo.get("codeStacks") or [])
+        requested = [t["id"] for t in OSS_TOOL_CATALOG if t["runner"] and (not active_tags or (active_tags & set(t["platforms"]))) and t["id"] != "periphery"]
+    else:
+        requested = [x.strip().lower() for x in tool_spec.split(",") if x.strip()]
+        invalid = [x for x in requested if x not in ALLOWED_RUN_TOOLS]
+        if invalid:
+            raise SystemExit(f"Unsupported --run-tools entry: {', '.join(invalid)}. Allowed: {', '.join(sorted(ALLOWED_RUN_TOOLS))}")
+
+    generated = {"sarif": [], "gitleaks": [], "trivy": []}
+    results = []
+    for tid in requested:
+        if not shutil.which(tid):
+            results.append({"tool": tid, "status": "not_installed", "note": "binary not found in PATH"})
+            continue
+        try:
+            if tid == "gitleaks":
+                out_f = tmp_p / "gitleaks.json"
+                proc = subprocess.run(
+                    ["gitleaks", "detect", "--source", root_s, "--no-git", "--report-format", "json", "--report-path", str(out_f), "--exit-code", "0"],
+                    shell=False, capture_output=True, text=True, timeout=120,
+                )
+                if out_f.is_file():
+                    generated["gitleaks"].append(str(out_f))
+                    results.append({"tool": tid, "status": "ok", "rc": proc.returncode})
+                else:
+                    results.append({"tool": tid, "status": "warn", "note": (proc.stderr or "no report produced").strip()[:100]})
+            elif tid == "trivy":
+                out_f = tmp_p / "trivy.json"
+                proc = subprocess.run(
+                    ["trivy", "fs", "--scanners", "vuln,secret", "--format", "json", "--output", str(out_f), "--quiet", root_s],
+                    shell=False, capture_output=True, text=True, timeout=120,
+                )
+                if out_f.is_file():
+                    generated["trivy"].append(str(out_f))
+                    results.append({"tool": tid, "status": "ok", "rc": proc.returncode})
+                else:
+                    results.append({"tool": tid, "status": "warn", "note": (proc.stderr or "no report produced").strip()[:100]})
+            elif tid == "semgrep":
+                out_f = tmp_p / "semgrep.sarif"
+                proc = subprocess.run(
+                    ["semgrep", "scan", "--config", "auto", "--metrics=off", "--sarif", "--output", str(out_f), "--quiet", root_s],
+                    shell=False, capture_output=True, text=True, timeout=120,
+                )
+                if out_f.is_file():
+                    generated["sarif"].append(str(out_f))
+                    results.append({"tool": tid, "status": "ok", "rc": proc.returncode})
+                else:
+                    results.append({"tool": tid, "status": "warn", "note": (proc.stderr or "semgrep skipped/offline").strip()[:100]})
+            elif tid == "swiftlint":
+                out_f = tmp_p / "swiftlint.sarif"
+                proc = subprocess.run(
+                    ["swiftlint", "lint", "--reporter", "sarif", "--quiet", root_s],
+                    shell=False, capture_output=True, text=True, timeout=120,
+                )
+                if proc.stdout.strip().startswith("{"):
+                    out_f.write_text(proc.stdout, encoding="utf-8")
+                    generated["sarif"].append(str(out_f))
+                    results.append({"tool": tid, "status": "ok", "rc": proc.returncode})
+                else:
+                    results.append({"tool": tid, "status": "warn", "note": (proc.stderr or "no SARIF output").strip()[:100]})
+            elif tid == "detekt":
+                out_f = tmp_p / "detekt.sarif"
+                proc = subprocess.run(
+                    ["detekt", "--input", root_s, "--report", f"sarif:{out_f}"],
+                    shell=False, capture_output=True, text=True, timeout=120,
+                )
+                if out_f.is_file():
+                    generated["sarif"].append(str(out_f))
+                    results.append({"tool": tid, "status": "ok", "rc": proc.returncode})
+                else:
+                    results.append({"tool": tid, "status": "warn", "note": (proc.stderr or "no SARIF output").strip()[:100]})
+            elif tid == "periphery":
+                proc = subprocess.run(
+                    ["periphery", "scan", "--format", "json", "--quiet"],
+                    cwd=root_s, shell=False, capture_output=True, text=True, timeout=120,
+                )
+                results.append({"tool": tid, "status": "ok" if proc.returncode == 0 else "warn", "note": f"rc={proc.returncode}"})
+        except subprocess.TimeoutExpired:
+            results.append({"tool": tid, "status": "timeout", "note": "exceeded 120s safety timeout"})
+        except OSError as exc:
+            results.append({"tool": tid, "status": "warn", "note": str(exc)[:100]})
+    return generated, results
 
 
 # --- Deterministic Scoring, 4-Team Scorecard & Baseline Delta ---
@@ -1876,17 +2310,46 @@ def render_terminal_report(data, st):
 
     ext = data.get("externalReports")
     if ext:
-        print(card_sec(f"External Reports ({ext['findingsCount']} findings)", st, width=w))
+        e_cnt = Counter(f["severity"] for f in ext["findings"])
+        e_sum = f"P0:{e_cnt['P0']} · P1:{e_cnt['P1']} · P2:{e_cnt['P2']} · P3:{e_cnt['P3']}"
+        print(card_sec(f"OSS & External Reports ({ext['findingsCount']} findings · {e_sum})", st, width=w))
+        if ext.get("runTools"):
+            rt_bits = []
+            for rt in ext["runTools"]:
+                if rt["status"] == "ok":
+                    rt_bits.append(st.green(f"✓ {rt['tool']}"))
+                elif rt["status"] == "not_installed":
+                    rt_bits.append(st.dim(f"○ {rt['tool']}"))
+                else:
+                    rt_bits.append(st.yellow(f"⚠ {rt['tool']}"))
+            print(card_line(f"{st.dim('RunTools:')}  " + "  ".join(rt_bits), st))
         t_bits = ", ".join(f"{k} ({v})" for k, v in sorted(ext["tools"].items()))
         if t_bits:
-            print(card_line(st.cyan(t_bits), st))
+            print(card_line(f"{st.dim('Sources: ')}  {st.cyan(t_bits)}", st))
+        if ext.get("composeMetrics"):
+            cm = ext["composeMetrics"]
+            u_cnt = len(cm["unstableClasses"])
+            ns_cnt = len(cm["nonSkippableComposables"])
+            u_col = st.yellow if u_cnt else st.green
+            ns_col = st.yellow if ns_cnt else st.green
+            print(card_line(f"{st.dim('Compose: ')}  {u_col(f'{u_cnt} unstable class(es)')} · {ns_col(f'{ns_cnt} non-skippable composable(s)')}", st))
         if ext.get("junit"):
             ju = ext["junit"]
-            print(card_line(f"JUnit: tests={ju['tests']} · failures={ju['failures']} · errors={ju['errors']} · skipped={ju['skipped']}", st))
+            j_badge = st.red(f"✕ {ju['failures'] + ju['errors']} failed") if (ju["failures"] + ju["errors"]) else st.green("✓ all passed")
+            j_meta = f"(tests={ju['tests']} · skipped={ju['skipped']})"
+            print(card_line(f"{st.dim('Tests:   ')}  {j_badge} {st.dim(j_meta)}", st))
+        for ef in ext["findings"][:12]:
+            es = ef["severity"]
+            ecol = st.red(es) if es == "P0" else (st.yellow(es) if es == "P1" else (st.cyan(es) if es == "P2" else st.dim(es)))
+            eloc = f"{ef['file']}:{ef['line']}" if ef.get("line") else ef["file"]
+            etag = f"[{ef['tool']}:{ef['rule']}]"
+            print(card_line(f"{ecol} {st.cyan(etag)} {st.white(eloc)}  {st.gray('→')}  {st.dim(ef['message'][:78])}", st))
+        if ext["findingsCount"] > 12:
+            print(card_line(st.dim(f"... +{ext['findingsCount'] - 12} more external findings (use --format markdown or --json)"), st))
         for wmsg in ext.get("warnings", [])[:3]:
             print(card_line(st.yellow(f"⚠ {wmsg}"), st))
 
-    print(card_end(st.dim("💡 Run `--checklist <module>` in terminal, or pair with `mobile-app-review` skill for L2 visual/UX/psychology review."), st))
+    print(card_end(st.dim("💡 Try `--doctor`, `--auto-reports`, `--checklist <module>`, or pair with `mobile-app-review` skill."), st))
 
 
 def render_grade_card(res, st):
@@ -1983,6 +2446,18 @@ def render_markdown_report(data):
             f"- **Deep Links:** Android `{len(par['deeplinks']['android'])}` vs iOS `{len(par['deeplinks']['ios'])}`",
             f"- **Permissions:** Android `{', '.join(par['permissions']['android']) or 'none'}` vs iOS `{', '.join(par['permissions']['ios']) or 'none'}`",
         ]
+    ext = data.get("externalReports")
+    if ext:
+        out += ["", f"## OSS & External Reports ({ext['findingsCount']} findings)"]
+        if ext.get("composeMetrics"):
+            cm = ext["composeMetrics"]
+            out.append(f"- **Compose Compiler Metrics:** `{len(cm['unstableClasses'])}` unstable classes, `{len(cm['nonSkippableComposables'])}` non-skippable composables")
+        if ext.get("junit"):
+            ju = ext["junit"]
+            out.append(f"- **JUnit / E2E Tests:** `{ju['tests']}` tests, `{ju['failures']}` failures, `{ju['errors']}` errors, `{ju['skipped']}` skipped")
+        for ef in ext["findings"]:
+            eloc = f"{ef['file']}:{ef['line']}" if ef.get("line") else ef["file"]
+            out.append(f"- **[{ef['severity']} · {ef['tool']} · `{ef['rule']}`]** `{eloc}` — {ef['message']}")
     return "\n".join(out)
 
 
@@ -2054,7 +2529,14 @@ def main():
     p.add_argument("--screenshots", action="append", default=[], help="Optional screenshot or snapshot directory (repeatable)")
     p.add_argument("--sarif", action="append", default=[], help="Optional SARIF 2.1.0 report file (repeatable)")
     p.add_argument("--lint-xml", action="append", default=[], help="Optional Android Lint XML report (repeatable)")
-    p.add_argument("--junit", action="append", default=[], help="Optional JUnit XML test report (repeatable)")
+    p.add_argument("--junit", action="append", default=[], help="Optional JUnit / Maestro / XCUITest XML test report (repeatable)")
+    p.add_argument("--compose-metrics", action="append", default=[], help="Optional Compose Compiler Metrics file or directory (*-classes.txt / *-composables.txt)")
+    p.add_argument("--gitleaks", action="append", default=[], help="Optional Gitleaks JSON report file (repeatable)")
+    p.add_argument("--trivy", action="append", default=[], help="Optional Trivy JSON vulnerability/secret report file (repeatable)")
+    p.add_argument("--mobsf", action="append", default=[], help="Optional MobSF static analysis JSON report file (repeatable)")
+    p.add_argument("--auto-reports", action="store_true", help="Auto-discover standard OSS reports & snapshot dirs (Detekt/SwiftLint/Semgrep/Lint/JUnit/ComposeMetrics/Gitleaks/Trivy/MobSF)")
+    p.add_argument("--doctor", action="store_true", help="Inspect installed local OSS mobile tools for this project's topology and print copy-paste recipes")
+    p.add_argument("--run-tools", nargs="?", const="auto", default=None, help="Opt-in: safely run installed allowlisted OSS analyzers (default 'auto' or comma list: semgrep,gitleaks,trivy,swiftlint,detekt,periphery)")
     p.add_argument("--baseline", help="Optional previous --format json report to compute score & finding deltas")
     p.add_argument("--checklist", help="Print bundled offline checklist(s) directly in terminal (module name, comma list, or 'all')")
     p.add_argument("--score", help="Compute deterministic 360° Grade from JSON module map (supports null/'N/A')")
@@ -2106,10 +2588,59 @@ def main():
         roots_info.append({"root": str(Path(a.dir).resolve()), "label": "", "hint": None, "files": fl})
 
     topo = detect_topology(roots_info)
+    if a.doctor:
+        doc = run_oss_doctor(topo)
+        if out_fmt == "json":
+            print(json.dumps(doc, indent=2, ensure_ascii=False))
+        else:
+            render_doctor_card(doc, st)
+        return
+
     active_modules = resolve_focus_modules(a.mode, a.focus, topo, dual_repos)
     scan = run_static_scans(roots_info, topo, active_modules, cfg)
-    screenshots = index_screenshots(a.screenshots)
-    external = parse_external_reports(a.sarif, a.lint_xml, a.junit)
+
+    sarif_list = list(a.sarif)
+    lint_list = list(a.lint_xml)
+    junit_list = list(a.junit)
+    cm_list = list(a.compose_metrics)
+    gitleaks_list = list(a.gitleaks)
+    trivy_list = list(a.trivy)
+    mobsf_list = list(a.mobsf)
+    ss_list = list(a.screenshots)
+    discovered = None
+
+    if a.auto_reports:
+        root_dirs = [e["root"] for e in roots_info]
+        discovered = auto_discover_reports(root_dirs)
+        sarif_list.extend(discovered["sarif"])
+        lint_list.extend(discovered["lint_xml"])
+        junit_list.extend(discovered["junit"])
+        cm_list.extend(discovered["compose_metrics"])
+        gitleaks_list.extend(discovered["gitleaks"])
+        trivy_list.extend(discovered["trivy"])
+        mobsf_list.extend(discovered["mobsf"])
+        ss_list.extend(discovered["screenshots"])
+
+    screenshots = index_screenshots(ss_list)
+    if a.run_tools:
+        with tempfile.TemporaryDirectory(prefix="mobile-review-oss-") as oss_tmp:
+            gen, rt_res = run_allowlisted_tools(a.run_tools, primary_root, topo, oss_tmp)
+            sarif_list.extend(gen["sarif"])
+            gitleaks_list.extend(gen["gitleaks"])
+            trivy_list.extend(gen["trivy"])
+            external = parse_external_reports(
+                sarif_list, lint_list, junit_list,
+                compose_metric_paths=cm_list, gitleaks_paths=gitleaks_list,
+                trivy_paths=trivy_list, mobsf_paths=mobsf_list,
+                discovered=discovered, run_tool_results=rt_res,
+            )
+    else:
+        external = parse_external_reports(
+            sarif_list, lint_list, junit_list,
+            compose_metric_paths=cm_list, gitleaks_paths=gitleaks_list,
+            trivy_paths=trivy_list, mobsf_paths=mobsf_list,
+            discovered=discovered,
+        )
     static_score = compute_static_score(active_modules, scan["findings"])
 
     data = {
@@ -2143,7 +2674,9 @@ def main():
 
     if a.fail_on != "none":
         max_rank = {"p0": 0, "p1": 1, "p2": 2}[a.fail_on]
-        if any(SEV_RANK.get(f["severity"], 9) <= max_rank and not f["isTest"] for f in scan["findings"]):
+        static_hit = any(SEV_RANK.get(f["severity"], 9) <= max_rank and not f["isTest"] for f in scan["findings"])
+        ext_hit = bool(external) and any(SEV_RANK.get(f["severity"], 9) <= max_rank for f in external["findings"])
+        if static_hit or ext_hit:
             sys.exit(2)
 
 
