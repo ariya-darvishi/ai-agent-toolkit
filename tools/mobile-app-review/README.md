@@ -111,6 +111,40 @@ Progressive Disclosure ensures zero wasted tokens: invoking `--focus icons` or `
 
 ---
 
+## Token Cost & Coverage Matrix (0-Token Terminal CLI vs. AI Agent)
+
+Running `mobile-review-prep` directly in your terminal or CI consumes **0 AI tokens across all 15 modules** (100% local, offline, stdlib-only). The difference across modules is how much of the audit is already completed deterministically at 0 tokens versus what benefits from an AI agent (code reasoning or visual screenshot review):
+
+### Tier 1 — Static-Heavy (High Coverage at **0 Tokens** in Terminal; AI Optional for Deep Refactoring)
+| Module | 0-Token Terminal CLI Coverage | AI Agent Value-Add (Low Tokens) |
+| --- | --- | --- |
+| **`database`** | Full table & migration inventory, `exportSchema=false`, unindexed foreign keys, `Float`/`Double`/`REAL` money columns, `ALTER TABLE ADD COLUMN NOT NULL` without `DEFAULT`, `allowMainThreadQueries`, `fallbackToDestructiveMigration`, media BLOBs, SwiftData `VersionedSchema`, SQLDelight `verifyMigrations` | SQL migration edge-case logic, sync/conflict strategy & encryption design |
+| **`parity`** | Automated Android ↔ iOS diff for analytics naming drift, missing localization keys, deep-link mismatches, permissions & feature flags (KMP & Skip aware) | Side-by-side visual parity review of paired Android & iOS screenshots |
+| **`security-store`** | Cleartext traffic, ATS exceptions, `debuggable`, `exported` without permission, hardcoded secrets, `UserDefaults`/`SharedPreferences` secrets, `PrivacyInfo.xcprivacy`, `FLAG_SECURE`, Sign in with Apple, Restore Purchases, Account Deletion, `targetSdk` | Full threat modeling, Biometric `CryptoObject` verification & WebView origin auditing |
+| **`engineering`** | `GlobalScope`, `runBlocking`, `!!`, swallowed `CancellationException`, KMP `commonMain` purity, `expect`/`actual`, Swift-Android unguarded iOS imports, `DispatchSemaphore.wait`, `@ObservedObject` init traps | Deep concurrency race conditions, architecture boundaries & test quality |
+| **`states-lists`** | Exhaustive 8-flag per-screen & bottom-sheet matrix (`L/S/E/R/O/F/T/P`), `LazyColumn` missing `key`/`contentType`, `Paging 3` `LoadState` gaps, `AsyncImage`/`KFImage` placeholder/error checks | Deep Compose model stability, caching & 120Hz scroll architecture |
+| **`motion`** | Skiko iOS `rememberInfiniteTransition` leaks, `Modifier.offset`/`.alpha`/`.scale` recomposition traps, uncached shimmer `Brush.linearGradient`, RTL physical `SlideDirection.Left/Right`, Reduce Motion, Predictive Back, SwiftUI `.animation` without `value:`, `.repeatForever` leaks, list `.blur`/`.shadow` | Tailored 3-tier **Motion Roadmap (Fix · Improve · Add)** matching product identity |
+
+### Tier 2 — Hybrid (Technical Rules at **0 Tokens** + Visual/Semantic Audit with AI Agent)
+| Module | 0-Token Terminal CLI Coverage | AI Agent Value-Add (Medium Tokens) |
+| --- | --- | --- |
+| **`icons`** | Directional icons missing `AutoMirrored`/RTL mirror, missing `contentDescription`/`accessibilityLabel`, raster `.png` icon assets | Deciding which screen parameters need/should drop icons & visual stroke consistency |
+| **`a11y-rtl`** | Physical `Left`/`Right` layout, hardcoded UI strings, fixed `height` text clipping, missing Persian digit normalization | Visual contrast ratios, Persian/Arabic BiDi inspection & TalkBack/VoiceOver focus order |
+| **`components`** | Undersized clickable touch targets (`<48dp` / `<44pt`) & screen state gaps | Right component choice (Bottom Sheet vs Dialog vs Tab vs FAB) & Thumb Zone placement |
+| **`ui-ux`** | Raw hex `Color(0x...)`, missing `KeyboardOptions`/`keyboardType`, CMP FAB idiom leak on iOS | Visual hierarchy, real Dark Mode depth, Material 3 vs HIG fidelity & Nielsen heuristics |
+| **`marketing`** | Analytics event extraction, PII leak detection, Compose-body duplicate event fires, native Review API & Fastlane metadata checks | End-to-end funnel completeness, UX microcopy tone & ASO positioning |
+| **`performance`** | Unkeyed `LazyColumn`/`ForEach` & SwiftUI `DateFormatter` inside `body` | Startup hot-path profiling, memory/leak traces & network caching strategy |
+| **`chaos`** | Missing HTTP client timeouts | Offline-first architecture, Captive Portal recovery, Process Death & interruption flows |
+
+### Tier 3 — AI / Visual-Heavy (Requires Product & Psychological Reasoning — Uses AI Tokens)
+*(In standalone terminal runs without an AI agent, these modules intentionally stay `N/A` in `staticScore` rather than fabricating scores.)*
+- **`product`:** User journey friction, Onboarding/Time-to-Value, payment gateway interruption handling, Paywall timing & dead-end discovery.
+- **`psychology`:** UX laws (Hick, Fitts, Jakob, Miller, Gestalt, Goal-Gradient, Peak-End), cognitive load, trust signals & **anti-dark-pattern** auditing on UI copy and screenshots.
+
+> **Token-Saving Workflow:** Run `mobile-review-prep` in your terminal/CI first (**0 tokens**), fix Tier 1 & Tier 2 static findings immediately, then invoke the `mobile-app-review` skill surgically with `--focus <1–2 modules>` (e.g., `--focus icons,psychology`) so the agent loads only those specific `references/*.md` files. Reserve `--mode full` + screenshots for major pre-release audits.
+
+---
+
 ## Installation & Verification
 
 **Prerequisites:** macOS or Linux (`sh`) and `Python 3.9+` (stdlib only).
