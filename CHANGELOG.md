@@ -15,12 +15,22 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.0.0` | `v1.0.0` | `./install.sh --help` |
 | [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
-| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.2.0` | `mobile-app-review/v1.2.0` | `mobile-review-prep --version` |
+| [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.2.1` | `mobile-app-review/v1.2.1` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[mobile-app-review/v1.2.1]` — 2026-12-26
+
+### Fixed
+- **Nonexistent target directory guard:** `mobile-review-prep` now exits with a clear error when `--dir`, `--android`, or `--ios` points to a missing path instead of printing an empty `Grade A+ (100/100)` card, and suppresses `review_prompt_not_found` noise when `topology == "unknown"`.
+
+### Documentation
+- Added a clear **Required (zero extra installs) vs. Optional Open-Source Bundles** installation guide (macOS Homebrew & Linux) in [`tools/mobile-app-review/README.md`](tools/mobile-app-review/README.md).
 
 ---
 

@@ -174,7 +174,23 @@ Running `mobile-review-prep` directly in your terminal or CI consumes **0 AI tok
 
 ## Installation & Verification
 
-**Prerequisites:** macOS or Linux (`sh`) and `Python 3.9+` (stdlib only).
+### Prerequisites: Required vs. Optional Tools
+
+**Required (Zero Extra Installs):**
+- **macOS or Linux (`sh`)** and **Python `3.9+`** (standard library only).
+- **Nothing else is required!** All 15 `--focus` modules, `--checklist`, `--baseline`, `--score`, `--fail-on`, and Android↔iOS `parity` work 100% offline with zero third-party installs.
+
+**Optional Open-Source Enhancers (Only if you want `--run-tools` or `--auto-reports`):**
+You do **not** need to install all 11 tools reported by `--doctor` — install only the bundle matching your stack:
+
+| Bundle | Tools | Who Needs It | macOS (Homebrew) Install |
+| --- | --- | --- | --- |
+| **Security & Secrets** *(highest ROI)* | `gitleaks`, `trivy`, `semgrep` | Everyone (Android, iOS, KMP, Swift-Android) | `brew install gitleaks trivy semgrep` |
+| **Kotlin / Android / KMP** | `detekt`, `adb` | Android & KMP projects | `brew install detekt && brew install --cask android-platform-tools` |
+| **Swift / iOS / Swift-Android** | `swiftlint`, `xcrun` *(via Xcode)*, `periphery` *(optional dead-code)* | iOS & Swift-Android projects | `brew install swiftlint` *(optional: `brew install peripheryapp/periphery/periphery`)* |
+| **E2E, Chaos & Store Release** *(optional)* | `maestro`, `mitmproxy`, `fastlane` | Teams running UI E2E flows, network chaos, or Fastlane store checks | `brew install mitmproxy fastlane` · Maestro: `curl -Ls https://get.maestro.mobile.dev \| bash` |
+
+> **Linux (Ubuntu/Debian) note:** Install `semgrep` via `pipx install semgrep`, `trivy`/`gitleaks`/`detekt` from their official GitHub Releases (or `apt` repos), `adb` via `sudo apt install adb`, and `maestro` via the official script above. Run `mobile-review-prep --dir /path/to/your-real-app --doctor` at any time to see exactly which optional tools are detected for your project's stack.
 
 ### Option 1 — Local Clone (Offline)
 
@@ -277,7 +293,7 @@ mobile-review-prep --checklist database,states-lists
 
 | Switch | Description |
 | --- | --- |
-| `-V`, `--version` | Print version (`mobile-review-prep 1.2.0`) |
+| `-V`, `--version` | Print version (`mobile-review-prep 1.2.1`) |
 | `--dir DIR` | Project root (single-platform, KMP/CMP, Swift-Android/Skip, or monorepo; default `.`) |
 | `--android DIR` / `--ios DIR` | Separate Android & iOS roots for dual-repo auditing & `parity` |
 | `--paths PATHS...` | Restrict audit to specific screens, features, or files |

@@ -29,8 +29,9 @@ def main():
                 raise AssertionError((cmd, p.returncode, p.stdout, p.stderr))
             return p.stdout
 
-        # 0. Version & offline terminal --checklist
-        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.2.0"
+        # 0. Version, missing-dir guard & offline terminal --checklist
+        assert run(PY, SCRIPT, "--version").strip() == "mobile-review-prep 1.2.1"
+        run(PY, SCRIPT, "--dir", home / "does-not-exist", expect_rc=1)
         chk = run(PY, SCRIPT, "--checklist", "icons")
         assert "Parameter-to-Icon Decision Matrix" in chk and "RTL Mirroring" in chk
         assert "Skiko iOS" in run(PY, SCRIPT, "--checklist", "motion")
@@ -429,7 +430,7 @@ def main():
         run("sh", "install.sh", "--only", "mobile-app-review", "--clients", "cli")
         cli_bin = home / ".local/bin/mobile-review-prep"
         assert cli_bin.exists()
-        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.2.0"
+        assert run(str(cli_bin), "--version").strip() == "mobile-review-prep 1.2.1"
         assert "RTL Mirroring" in run(str(cli_bin), "--checklist", "icons")
         assert not (home / ".gemini/config/skills/mobile-app-review").exists()
         assert not (home / ".cursor/skills/mobile-app-review").exists()
@@ -445,7 +446,7 @@ def main():
             assert len(list((skill_root / "references").glob("*.md"))) == 15
             assert (skill_root / "scripts/mobile-review-prep.py").is_file()
 
-        print("OK  mobile-app-review v1.2.0 (4 topologies, 15 modules, --auto-reports, ComposeMetrics/Gitleaks/Trivy/MobSF, --doctor, --run-tools, parity, symlink guard & 4 clients)")
+        print("OK  mobile-app-review v1.2.1 (4 topologies, 15 modules, --auto-reports, ComposeMetrics/Gitleaks/Trivy/MobSF, --doctor, --run-tools, parity, symlink & missing-dir guards)")
 
 
 if __name__ == "__main__":

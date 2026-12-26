@@ -6,7 +6,7 @@ zero-token pre-scanner & deterministic grader for the `mobile-app-review` Agent 
 Python 3.9+ standard library only. Strictly offline & read-only.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 import argparse
 from collections import Counter, defaultdict
@@ -1090,7 +1090,7 @@ def run_static_scans(roots_info, topo, active_modules, cfg):
     if "a11y-rtl" in active and persian_active and not agg["has_persian_digit_helper"]:
         add_finding("persian_digits_normalization_missing", "a11y-rtl", "P2", "Project-wide", 0, "Persian/Arabic UI detected without an obvious Persian-to-Latin digit normalizer", "Normalize Persian/Arabic digits (۰-۹ / ٠-٩) to ASCII 0-9 on phone/OTP/numeric inputs before API calls", "shared")
 
-    if "marketing" in active and not agg["has_review_prompt"]:
+    if "marketing" in active and topo["topology"] != "unknown" and not agg["has_review_prompt"]:
         add_finding("review_prompt_not_found", "marketing", "P3", "Project-wide", 0, "No native In-App Review API (SKStoreReviewController / ReviewManager) detected", "Trigger native in-app review prompt only after positive Peak-End moments", "shared")
 
     # Screen & Sheet state coverage checks (`components` and deep `states-lists`)
@@ -2572,6 +2572,10 @@ def main():
         return
 
     dual_repos = bool(a.android or a.ios)
+    check_dirs = [d for d in (a.android, a.ios) if d] if dual_repos else [a.dir]
+    for chk_d in check_dirs:
+        if not Path(chk_d).exists():
+            raise SystemExit(f"Error: target directory not found: {chk_d}")
     primary_root = Path(a.android or a.ios or a.dir).resolve()
     cfg = load_project_config(primary_root, config_path=a.config, disabled=a.no_config)
 
