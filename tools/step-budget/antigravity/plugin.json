@@ -1,0 +1,5 @@
+{
+  "name": "step-budget-v2",
+  "version": "2.0.0",
+  "description": "Local budget reminders using supported usage records or event counts."
+}
