@@ -1,0 +1,59 @@
+---
+name: phased-planning
+description: Principled, token-efficient phased planning for multi-layer changes (backend / crm / web / mobile / mcp) including large 50–100+ file features. Use before implementing any feature or refactor touching >5 files.
+---
+
+# Principled Phased Planning
+
+You are a senior software architect. Plan before writing any code. **Do NOT implement anything** until the user approves the plan.
+
+## 1. Bounded Discovery (example budget: ~60k context)
+- Follow the repo's `AGENTS.md` / `CLAUDE.md`.
+- Known symbol/file -> use `rg` (`rg -n -F` for content, `rg --files -g` for file names). For files >250 lines, run `file-outline` first and read only targeted line slices.
+- Unknown cross-module dependency -> `graphify query` / `graphify explain` (never read `graphify-out/graph.json` directly into context).
+- Read interfaces, schemas, DI entrypoints, and **one reference pattern file per affected layer** first; do not dump full implementation files during planning.
+- Capture exact injection points (**Entry Anchors**, e.g. `routes/mod.rs :: api_router()`) during discovery so execution sessions never re-search the repo.
+- If any requirement or contract is ambiguous, list concrete **Open Questions** with recommended defaults and wait before finalizing.
+
+## 2. Plan the Work
+Use `plans/<NN-feature-slug>/` for new work (scaffold with `phased-plan init` and replace every placeholder). Reuse an existing plan directory when resuming. Maintain `plans/OVERVIEW.md` and `plans/EXECUTION_ORDER.md` for coordinated multi-repo work.
+
+### `plan.md` (aim for ~60–90 lines)
+- Goal, non-goals, invariants, key decisions with rationale, and **Base revision per repository**.
+- **Frozen Contracts (Parity-Checked):** database migrations (mark sequence numbers to confirm at kickoff if queued behind other plans), API routes in compact 1-line form (`METHOD /path | req -> res | errors | RBAC`), field naming case (`snake_case`/`camelCase`), storage for every item/action referenced in UI or MCP, shared types, and feature flags. Every UI/MCP action in any phase TODO must map to a frozen contract here.
+- Cross-layer impact table (`backend`, `crm`, `web`, `mobile`, `mcp`); mark unaffected layers.
+- Phase index in dependency order with **Prerequisites**, **Parallel Group** (mark independent phases safe to run concurrently), abstract model tier (`standard` or `high` — never hardcode transient model names), expected file count, and target repository.
+- Risks and rollback. Keep the shared contract authoritative here.
+
+### Slicing Large Features (50–100+ Files, e.g. Full-Stack Mobile)
+Never pack >20 files into one phase. Slice 50–100+ file mobile or multi-layer features horizontally into independently buildable sub-phases of **8–15 files** each:
+1. **Data & Domain:** API endpoints, DTOs, mappers, repository, use cases, DI wiring, unit tests (zero UI).
+2. **Design System / Shared UI:** reusable components, theme/look parity, previews (often parallel-safe with Data).
+3. **Feature State, Screen & Navigation:** `UiState`, ViewModel, screen, navigation wiring, VM tests — write **default locale (`en`) ONLY** while labels evolve. If >15 files, split by screen/sub-flow (e.g. Browse vs. Detail/Action).
+4. **Mechanical Bulk / i18n & Parity:** isolate repetitive high-file-count edits (>4 locale XML/JSON files, bulk schemas, RTL/Dark previews, architecture/Konsist checks, iOS compile) in their own dedicated final phase so they never bloat logic sessions.
+
+### `todos/phase-01.md`, `phase-02.md`, ... (aim for ~45–60 lines each)
+Create a self-contained file for every phase:
+1. Target repository, prerequisites, parallel group, objective, and abstract model tier (`standard` for routine implementation/UI/tests; `high` for sensitive migrations, architecture, or concurrency).
+2. **Follow Pattern:** name **1 existing exemplar file** in the repo showing target conventions (style, error handling, DI, tests) so the executor does not scan 4–5 files guessing style.
+3. **Mini-Contract:** only this phase's slice of frozen contracts. Point to `../plan.md` for ambiguity or rollback; stop for clarification if they disagree.
+4. **Exact Files + Entry Anchors (8–15 target, hard cap 20):** list concrete file paths only (no vague folder globs). Annotate existing files with anchor symbols (`path/file :: symbol()`).
+5. **Atomic Checklist:** 6–8 small, 1-file/1-concern tasks (easy to pause/resume cleanly). End with refreshing `../progress.md`.
+6. **Compile & Runtime Safety Guards** (independently buildable/committable, layer boundaries, server-side math, parity, privacy, idempotency) + **Verification Commands (user-run)** with working directories.
+
+### `progress.md` (v2 Schema Required)
+Use `## Handoff` (<= 8 nonblank rows: Current Phase, Done, Changed Files, Checks Passed, Open Issues, Next Exact Action) and `## Phase Links` (`- [ ] Phase 01: [todos/phase-01.md](todos/phase-01.md) — ...`), with execution rules at the top. Run `phased-plan check <slug>` and confirm **`STRUCTURE OK`** before presenting the plan.
+
+## 3. Execution Rules After Approval (Batch-First & Quota-Safe)
+- **Pre-Flight Gate (Turn 1):** In ONE parallel batch, read `progress.md`, the current `todos/phase-XX.md`, and the `Follow Pattern` file, and run `git status --short && git rev-parse --short HEAD` (plus `git diff --stat` / `git diff --cached --stat` when resuming, and verify latest migration number or feature flag).
+- **Batch-First Discipline:** Batch independent reads (`file-outline` first on >250-line files) and batch independent file edits in parallel turns — every extra turn re-sends the full conversation context.
+- Limit implementation strictly to `Exact Files`. Ask before expanding scope. Never weaken tests.
+- Check off verified tasks with `phased-plan done <slug> <phase> <N>` (or keep `progress.md` synced cleanly).
+- Near ~100k context or low quota: pause at a clean atomic checkbox, refresh `## Handoff`, and point the user to `session-handoff --pick --emergency --copy` (0-token terminal recovery). Preserve incomplete work.
+- Leave builds, lint, and tests to the user unless explicitly asked; record commands in `progress.md` and your reply. Never claim an unverified check passed. Do not commit or delegate unless requested.
+
+## 4. Read-Only Final Review
+After all phases are checked off, compare each repository with its recorded base (`git diff --stat <base>...HEAD`, plus staged, unstaged, and untracked changes) against Frozen Contracts and the impact table. Report missing routes/locales, drift, dead code, and untested edge cases. Provide full CI, regression, and E2E commands. Ask before cleaning up `progress.md`.
+
+## Planning Response
+Report paths, phase count, files/model/parallel group per phase, dependencies, `phased-plan check` status, and open questions. Wait for approval before implementation.

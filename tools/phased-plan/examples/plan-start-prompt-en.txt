@@ -1,0 +1,1 @@
+Plan partial refunds only. Do not edit product code. Split backend and CRM into two ordered phases. Specify ADMIN checks, idempotency keys, amount limits and retry behavior. Exclude email. Record base revisions, paths, verification and rollback per repository. List open questions explicitly.

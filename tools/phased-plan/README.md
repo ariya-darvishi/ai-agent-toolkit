@@ -1,0 +1,79 @@
+# phased-plan
+
+Local Phased-Planning CLI for scaffolding multi-phase plans, checking structure and relative links, tracking checklists, synchronizing `progress.md`, and generating ready-to-paste fresh-session prompts. Zero model or network calls.
+
+Run `sh tools/phased-plan/examples/plan-read.sh` to inspect the bundled fictional example ([`demo/plans/01-billing-refund`](demo/README.md)). Install CLI + colocated [`SKILL.md`](SKILL.md) (`phased-planning`) via `sh tools/phased-plan/install.sh --clients agy,cursor,claude`.
+
+## Sample Output (`status` & `check`)
+
+```text
+╭─ Phased Plan · Status ────────────────────────────────── 1 plan(s) · 0/6 tasks
+│  Plan        01-billing-refund  (Phase 01 (`todos/phase-01.md`))
+│  Progress    [░░░░░░░░░░░░░░]   0%  0/6 tasks  ·  updated 2026-12-25 23:03
+│    ○ phase-01.md    [░░░░░░░░]  0/3   [standard]  Phase 01 — Billing Refund (Step 1)
+│    ○ phase-02.md    [░░░░░░░░]  0/3   [standard]  Phase 02 — Billing Refund (Step 2)
+╰─ 💡 Tip: run `phased-plan next <slug> --copy` to get the fresh-session prompt
+
+╭─ Phased Plan · check ───────────────────────────────────────── 🟢 STRUCTURE OK
+│  ✓ 01-billing-refund        STRUCTURE OK  ·  approval and tests are separate
+╰─ ✓ All checked plan(s) passed structural checks.
+```
+
+## Usage
+
+```sh
+phased-plan [common-options] [subcommand] [subcommand-options]
+```
+
+Running `phased-plan` with no subcommand runs `status`.
+
+## Common Switches (Allowed Before or After Any Subcommand)
+
+| Switch | Values / Default | Description |
+| --- | --- | --- |
+| `-h`, `--help` | — | Show help message (for root CLI or the selected subcommand). |
+| `--dir DIR` | Path (default: `.`) | Workspace root or `plans/` directory. |
+| `--json` | Flag | Output machine-readable JSON. |
+| `--color` / `--no-color` | Auto (TTY-aware; respects `NO_COLOR`) | Force or disable ANSI colored output. |
+
+## Subcommands & Switches
+
+### `init` — Scaffold a New Plan Template
+
+```sh
+phased-plan init <slug> [options]
+```
+
+| Argument / Switch | Values / Default | Description |
+| --- | --- | --- |
+| `slug` | Required | Feature slug (e.g. `billing-refund` or `02-billing-refund`). Auto-numbered if unprefixed. |
+| `--phases N` | Positive integer (default: `3`) | Number of `todos/phase-XX.md` files to create. |
+| `--title TITLE` | String | Human-readable plan title. |
+| `--goal GOAL` | String | Concise Goal written into `plan.md`. |
+| `--non-goals TEXT` | String | Explicit Non-Goals written into `plan.md`. |
+| `--repo REPO` | String | Primary target repository name placed in phase headers and index. |
+| `--model TIER` | `standard` (default) or `high` | Default recommended model label per phase (advisory only; never changes client model). |
+| `--overview` | Flag | Append an entry to `plans/OVERVIEW.md` (creates it if absent). |
+| `--force` | Flag (reserved) | Reserved flag; existing plans are protected and never overwritten. |
+
+### `status` / `list` / `next` / `check` / `add-task` / `done`
+
+- `phased-plan status [slug]` — Visual progress dashboard (default subcommand).
+- `phased-plan list` — Compact table of all plans.
+- `phased-plan next [slug] [--copy] [--raw]` — Generate (or copy) a fresh-session prompt for the next open phase.
+- `phased-plan check [slug]` — Validate structure, line budgets, and relative links (`STRUCTURE OK` | `REVIEW` | `ERROR`, exit `1` on error).
+- `phased-plan add-task <slug> <phase> "<task>" [--sync-next]` — Append a task before the trailing `progress.md` step.
+- `phased-plan done <slug> <phase> <task> [--undo] [--confirm-all] [--sync-next]` — Check off or uncheck task(s) by 1-based number, unique substring, or `all --confirm-all`, syncing `progress.md` atomically.
+
+## Bundled Examples (`examples/`)
+
+- [`examples/plan-read.sh`](examples/plan-read.sh) — Read-only `check`, `status`, and `next --raw` on [`demo/plans/01-billing-refund`](demo/README.md).
+- [`examples/plan-toggle.sh`](examples/plan-toggle.sh) & [`examples/plan-undo.sh`](examples/plan-undo.sh) — Check off and undo Task 1 with atomic `progress.md` sync.
+- [`examples/plan-start-prompt-en.txt`](examples/plan-start-prompt-en.txt) & [`examples/plan-start-prompt-fa.txt`](examples/plan-start-prompt-fa.txt) — English & Persian prompts for starting bounded discovery.
+- [`examples/phase-prompt.en.txt`](examples/phase-prompt.en.txt) & [`examples/phase-prompt.txt`](examples/phase-prompt.txt) — Fresh-session phase execution prompt templates.
+
+## Sync & Safety Notes
+
+- Custom user-written `Next Exact Action` text in `progress.md` is preserved automatically during `done` and `add-task` unless `--sync-next` is passed.
+- `--undo` recalculates checklist counts from TODO files and is not a snapshot rollback of earlier `progress.md` prose; use Git to revert arbitrary text changes.
+- For 50–100+ file features (e.g. full-stack mobile changes spanning endpoints, design system, screens, and multiple locales), split horizontally into 4–6 independently buildable phases of 8–15 files each, annotate existing `Exact Files` with `Entry Anchors` (`path/file :: symbol()`), and specify one `Follow Pattern` exemplar per TODO so fresh sessions jump directly to the target code.
