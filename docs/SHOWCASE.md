@@ -20,7 +20,7 @@ See what every tool in **AI Agent Toolkit** actually looks like in your terminal
 
 ---
 
-## 1. `code-review-prep` — Zero-Token Diff Pre-Scanner & A–F Quality Grade
+## 1. `code-review-prep` — Zero-Token Diff Pre-Scanner & A-F Quality Grade
 
 **Why developers love it:** Before spending a single AI token on code review, `code-review-prep` scans modified **and** untracked files, flags deleted security checks (`removed_guard`), detects `.codereview.md` / `AGENTS.md` / `CLAUDE.md`, and lists the exact `references/*.md` files to load — nothing more.
 
@@ -126,7 +126,7 @@ const payload = RefundRequestSchema.parse(await req.json());
 - Add a negative test asserting malformed JSON / negative amounts return `400 Bad Request`.
 - Verify locally after fixing: `npm test -- refunds.test.ts`
 
-→ Full docs & standalone installer: [`tools/code-review/README.md`](../tools/code-review/README.md) · [`tools/code-review/HOW_TO_USE.md`](../tools/code-review/HOW_TO_USE.md)
+→ Full docs, chat prompt recipes & standalone installer: [`tools/code-review/README.md`](../tools/code-review/README.md)
 
 ---
 

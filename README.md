@@ -4,7 +4,7 @@ A modular, zero-dependency suite of **6 local Python CLI utilities**, **4 Agent 
 
 > **100% Local & Zero External Dependencies:** Every custom Python tool in this repository uses Python's standard library only, never calls an AI model or billing API, and runs completely offline from your terminal. *(When an AI assistant invokes a CLI or you paste its output into chat, only that compact output enters model context.)*
 
-Start here for the big picture and live visual previews, or open **[HOW_TO_USE.md](HOW_TO_USE.md)** for the full step-by-step installation, configuration, and daily workflow manual.
+Start here for the big picture and live visual previews, or open **[`docs/GUIDE.md`](docs/GUIDE.md)** for the full step-by-step installation, configuration, and daily workflow manual.
 
 ---
 
@@ -191,7 +191,7 @@ See **[`tools/README.md`](tools/README.md)** for full skill installation paths a
 | **`tools/`** | [`tools/README.md`](tools/README.md) | All 6 self-contained Python CLI utilities + 4 colocated Agent Skills + practice plan ([`tools/phased-plan/demo/`](tools/phased-plan/demo/README.md)). |
 | **`templates/`** | [`templates/README.md`](templates/README.md) | Drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/rules/` & `.claude/settings.json`, `.cursorignore`, `.cursorindexingignore`, `gitignore.fragment`, `.graphifyrc`, `.cursor/rules/*.mdc`, and `.agents/rules/verification.md`. |
 | **`integrations/`** | [`integrations/README.md`](integrations/README.md) | Optional third-party helpers & configs: [`context-mode/`](integrations/context-mode/README.md) (incl. synthetic Gradle log fixture), [`rtk/`](integrations/rtk/README.md), [`graphify/`](integrations/graphify/README.md), and [`ripgrep/`](integrations/ripgrep/README.md). |
-| **`docs/`** | [`docs/README.md`](docs/README.md) | **[Output Gallery (`SHOWCASE.md`)](docs/SHOWCASE.md)** for all tools at a glance, token-math notes (`formula.txt`), optional `measurement.csv` template, and verification helper (`verify.sh`). |
+| **`docs/`** | [`docs/README.md`](docs/README.md) | **[User Guide (`GUIDE.md`)](docs/GUIDE.md)**, **[Output Gallery (`SHOWCASE.md`)](docs/SHOWCASE.md)** for all tools at a glance, token-math notes (`formula.txt`), optional `measurement.csv` template, and verification helper (`verify.sh`). |
 | **`tests/`** | [`tests/README.md`](tests/README.md) | Isolated offline verification suite (`check.py`, `handoff.py`, `rollout-demo.jsonl`) that never modifies your real sessions or configs. |
 
 ---
@@ -257,7 +257,7 @@ python3 tools/step-budget/config.py cursor --cursor-mode ask
 python3 tools/step-budget/config.py codex
 ```
 
-Merge the printed JSON entry into your client's hook configuration (for Claude Code, merge under `"hooks"` inside `~/.claude/settings.json` or `.claude/settings.json`; never overwrite existing entries). See **[HOW_TO_USE.md — Section 4](HOW_TO_USE.md#4-step-budget-hookpy--automatic-3-tier-context-budget-warnings)** for exact file locations and 300K/1M context threshold presets.
+Merge the printed JSON entry into your client's hook configuration (for Claude Code, merge under `"hooks"` inside `~/.claude/settings.json` or `.claude/settings.json`; never overwrite existing entries). See **[`docs/GUIDE.md` — Section 4](docs/GUIDE.md#4-step-budget-hookpy--automatic-3-tier-context-budget-warnings)** for exact file locations and 300K/1M context threshold presets.
 
 ---
 
@@ -277,7 +277,6 @@ Merge the printed JSON entry into your client's hook configuration (for Claude C
 ```text
 ai-agent-toolkit/
 ├── README.md                    # Master overview, visual showcase & quick start (this file)
-├── HOW_TO_USE.md                # Complete end-to-end handbook & daily workflow manual
 ├── AGENTS.md                    # Repository working agreement & code-review rules
 ├── CLAUDE.md                    # Claude Code entry point (imports @AGENTS.md)
 ├── install.sh                   # Unified installer (all modules, local clone OR curl | sh)
@@ -292,7 +291,7 @@ ai-agent-toolkit/
 │   └── step-budget/             # step-budget-hook.py + config.py + client hooks + resets + smoke-test.sh + examples/
 ├── templates/                   # Drop-in repo rules & ignores (AGENTS.md, CLAUDE.md, .claude/, .cursor/, .agents/)
 ├── integrations/                # Optional 3rd-party tools (context-mode/, rtk/, graphify/, ripgrep/)
-├── docs/                        # Output gallery (SHOWCASE.md), formula.txt, measurement.csv & verify.sh
+├── docs/                        # User guide (GUIDE.md), output gallery (SHOWCASE.md), formula.txt & verify.sh
 └── tests/                       # Offline end-to-end test suite (check.py, handoff.py, fixtures/)
 ```
 
@@ -309,4 +308,4 @@ ai-agent-toolkit/
 
 ## Next Step
 
-Read **[HOW_TO_USE.md](HOW_TO_USE.md)** for full step-by-step setup, detailed walkthroughs of all 6 CLIs and 4 Skills, real-world workflows, and troubleshooting.
+Read **[`docs/GUIDE.md`](docs/GUIDE.md)** for full step-by-step setup, detailed walkthroughs of all 6 CLIs and 4 Skills, real-world workflows, and troubleshooting.

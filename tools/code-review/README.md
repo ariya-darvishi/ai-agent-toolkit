@@ -6,9 +6,9 @@ An ultra-token-efficient, security-first **Agent Skill** (`code-review`) paired 
 
 ---
 
-## Sample Output (`code-review-prep`)
+## Sample Output
 
-### Zero-Token Diff Triage & Pre-Scanner
+### Zero-Token Diff Triage & Pre-Scanner (`code-review-prep`)
 
 ```text
 ╭─ Code Review Prep ────────────────────────────── S · 1 changed · 1 untracked
@@ -106,9 +106,9 @@ const payload = RefundRequestSchema.parse(await req.json());
 ## Why Progressive Disclosure?
 
 1. **Zero-Token Triage (`code-review-prep`):** Runs locally in ~0.2s on your Git diff (or standalone files outside Git via `--files`), filters lockfiles/generated code, classifies PR size (`S` / `M` / `L` / `XL`), pre-scans **added (`+`) lines AND untracked files**, strips comment noise, and detects **deleted security/integrity guards (`removed_guard`) on `-` lines**.
-2. **On-Demand Checklists (`references/*.md`):** The core `SKILL.md` is only **73 lines** (~1,000 tokens). The agent loads **only** the language/risk checklist(s) actually touched by your diff — zero wasted tokens and zero penalties for stacks/CI tools your repo doesn't use.
+2. **On-Demand Checklists (`references/*.md`):** The core [`SKILL.md`](SKILL.md) is only **73 lines** (~1,000 tokens). The agent loads **only** the language/risk checklist(s) actually touched by your diff — zero wasted tokens and zero penalties for stacks/CI tools your repo doesn't use.
 3. **Architecture-Aware & Configurable Reviews:** Reads `<repo>/.codereview.md`, `AGENTS.md`, and/or `CLAUDE.md` once (if present) so you can enforce project-specific boundaries (`Modular MVI`, `MVVM`, `Hexagonal`, Monolith) and ignore rules consistently — plus optional zero-token `<repo>/.codereview.json` path & pre-scan filters directly inside `code-review-prep`.
-4. **Deterministic A–F Quality Grading (0–100):** Percentage-weighted dimensions (`correctness: 25%`, `security: 25%`, `architecture: 15%`, `tests: 15%`, `performance: 10%`, `maintainability: 10%`), explicit `"N/A"` exclusion, direct per-dimension severity deductions (`−35` P0 / `−15` P1 / `−5` P2), round readiness gates (`<=50` P0, `<=70` P1), and automatic `🔴 DO NOT MERGE` on any `security` P0.
+4. **Deterministic A–F Quality Grading (0–100):** Percentage-weighted dimensions, explicit `"N/A"` exclusion, direct per-dimension severity deductions (`−35` P0 / `−15` P1 / `−5` P2), round readiness gates (`<=50` P0, `<=70` P1), and automatic `🔴 DO NOT MERGE` on any `security` P0.
 
 ---
 
@@ -127,7 +127,9 @@ const payload = RefundRequestSchema.parse(await req.json());
 
 ---
 
-## Quick Install
+## Installation & Verification
+
+**Prerequisites:** macOS or Linux (`sh`), `Python 3.9+` (stdlib only), and `git` (optional when auditing files directly with `--files`). Pair with `rg` and `file-outline` for even lower token usage.
 
 ### Option 1 — Local Clone (Offline)
 
@@ -135,8 +137,11 @@ const payload = RefundRequestSchema.parse(await req.json());
 # Install for Antigravity, Cursor, and Claude Code + `code-review-prep` CLI in ~/.local/bin
 ./install.sh agy cursor claude
 
-# Or install for Claude Code only / overwrite all clients (agy, cursor, codex, claude, all)
-./install.sh claude
+# Single client or all clients (agy, cursor, codex, claude, all)
+./install.sh agy      # -> ~/.gemini/config/skills/code-review/
+./install.sh claude   # -> ~/.claude/skills/code-review/ (callable as /code-review in Claude Code CLI)
+./install.sh cursor   # -> ~/.cursor/skills/code-review/
+./install.sh codex    # -> ~/.agents/skills/code-review/
 ./install.sh --force all
 ```
 
@@ -147,16 +152,61 @@ curl -fsSL https://raw.githubusercontent.com/<OWNER>/ai-agent-toolkit/main/tools
   | sh -s -- --repo <OWNER>/ai-agent-toolkit agy cursor claude
 ```
 
-Ensure `~/.local/bin` is in your `PATH`, then verify:
+Override the CLI target directory with `CODE_REVIEW_BIN_DIR="$HOME/bin" sh install.sh --force agy cursor`, ensure `~/.local/bin` is in your `PATH`, and verify:
 
 ```sh
 command -v code-review-prep
-code-review-prep --help
+code-review-prep \
+  --score '{"correctness":96,"security":100,"architecture":94,"tests":92,"performance":96,"maintainability":94}' \
+  --blockers '[]' --majors '[]' --minors '[]'
 ```
+
+You should see a rounded `🟢 READY TO MERGE` card (`Grade A · 96/100`).
 
 ---
 
-## `code-review-prep` CLI Switches
+## Using `code-review` in Chat (Antigravity / Claude Code / Cursor / Codex)
+
+The skill automatically matches the language of your prompt (English, Persian, etc.) while keeping code identifiers and paths in English — and in **Claude Code CLI** you can also invoke it directly via `/code-review`.
+
+### Review Modes
+
+| Mode | When to Use | What It Does |
+| --- | --- | --- |
+| **`standard`** *(default)* | Everyday branch/PR/MR review | Full 6-dimension audit + matching `references/*.md` + backwards-compatibility & AI-trap checks + deterministic A–F Quality Grade & Release Readiness |
+| **`quick`** | Fast pre-commit sanity check | P0/P1 bugs, crashes, removed guards, and security flaws only — skips numeric grading (`--score`) and Quality Breakdown table for maximum speed and lowest token usage |
+| **`deep` / `security`** | Auth, billing, payments, migrations, webhooks, CI/CD, mobile permissions | Full threat model + mandatory `references/security.md` + line-by-line audit |
+
+### Ready-to-Use Prompt Recipes
+
+- **Standard branch review (vs. `main`):**
+  > Use `code-review` to review this branch against `main`.
+- **Fast pre-commit check on staged changes (`quick`):**
+  > Use `code-review` in `quick` mode on my staged changes. *(Claude Code: `/code-review quick on staged changes`)*
+- **Deep security, SQL migration & CI/CD audit:**
+  > Use `code-review` in `deep security` mode on changes touching auth, payments, SQL migrations, and GitHub workflows.
+- **Audit specific existing files or folders (no Git diff required):**
+  > Use `code-review` to audit `src/billing/` and `src/routes/refunds.rs` for correctness, race conditions, and security issues.
+- **Review with Ticket / Plan Scope (catches scope creep & respects intentional stubs):**
+  > Use `code-review` against `main`. Plan scope: `todos/phase-02.md` — payment UI wiring is out of scope (compile-only stubs are intentional); verify all backend acceptance criteria, RBAC, and zero-downtime migration safety.
+
+---
+
+## Standalone Terminal Usage (0 Tokens!) & CLI Switches
+
+Run `code-review-prep` directly from your terminal **without consuming any AI tokens** to inspect diff scope, PR size (`S/M/L/XL`), removed security guards (`removed_guard`), and high-signal traps:
+
+```sh
+code-review-prep                                         # Auto-detect working tree (+ untracked) or HEAD~1..HEAD
+code-review-prep --base main                             # Branch changes vs main (with rename detection -M)
+code-review-prep --staged                                # Staged changes only
+code-review-prep --files --paths src/auth/ migrations/   # Audit files/folders directly (works outside Git!)
+code-review-prep --base origin/main --json               # Machine-readable JSON for CI/scripts
+```
+
+**What `code-review-prep` handles automatically:** skips lockfiles & generated bundles · detects metadata-only diffs and classifies churn (`S <= 150`, `M <= 400`, `L <= 800`, `XL > 800`) · strips comment-only lines for language scans (secrets are still scanned even in comments) · pre-scans **both `+` lines and untracked files** · flags deleted security/integrity guards (`removed_guard`) on `-` lines · routes only the exact `references/*.md` files needed.
+
+### All `code-review-prep` Switches
 
 ```sh
 code-review-prep [options]
@@ -183,17 +233,127 @@ code-review-prep [options]
 
 ---
 
-## Bundled Examples (`examples/`)
+## Deterministic A–F Quality Grade Model (0–100)
 
-- [`examples/triage-demo.sh`](examples/triage-demo.sh) — Direct file-mode pre-scan demo (`--files`).
-- [`examples/score-demo.sh`](examples/score-demo.sh) — Deterministic P1 + `N/A` scorecard demo.
-- [`examples/codereview.example.json`](examples/codereview.example.json) — Copy-paste `.codereview.json` zero-token ignore & architecture config template.
-- [`examples/AGENTS-modular-mvi.example.md`](examples/AGENTS-modular-mvi.example.md) — Copy-paste Multi-Module Clean Architecture + MVI rules template (for `.codereview.md` or `AGENTS.md`).
-- [`examples/codereview-mvvm.example.md`](examples/codereview-mvvm.example.md) — Copy-paste Single-Module Pragmatic MVVM `.codereview.md` template.
-- [`examples/codereview-hexagonal.example.md`](examples/codereview-hexagonal.example.md) — Copy-paste Backend Hexagonal Architecture `.codereview.md` template.
+To prevent inconsistent LLM arithmetic or score inflation, `SKILL.md` delegates grading to `code-review-prep --score`:
+
+| Dimension | Weight | What It Covers |
+| --- | :-: | --- |
+| `correctness` | `25%` | Functional logic, edge cases, concurrency/races, crash & data integrity |
+| `security` | `25%` | AuthN/AuthZ/IDOR, injections, secrets/PII, crypto, mobile/web/CI security |
+| `architecture` | `15%` | Boundaries, API/DB contracts, backwards compatibility, rollout safety |
+| `tests` | `15%` | Unit/integration/regression tests for changed & risky paths |
+| `performance` | `10%` | Complexity, N+1 queries, allocations/recomposition, blocking I/O |
+| `maintainability` | `10%` | Readability, typing, simplicity, avoiding duplication, necessary docs |
+
+- **Base calibration:** `95–100` clean · `85–94` minor polish only · `75–84` notable room to improve · `null` / `"N/A"` excluded from weighted average when a dimension has zero surface (cannot conceal a P0/P1 finding).
+- **Per-dimension severity deductions:** `P0 Blocker` `−35` · `P1 Major` `−15` · `P2 Minor` `−5`.
+- **Overall readiness gates:**
+  - Any `P0` (`b` total) → capped at `max(0, 50 - 15 * (b - 1))` (`b=1 → ≤50`, `b=2 → ≤35`, `b=3 → ≤20`)
+  - Zero `P0`, any `P1` (`m` total) → capped at `max(55, 70 - 5 * (m - 1))` (`m=1 → ≤70`, `m=2 → ≤65`, `m=3 → ≤60`)
+- **Letter Grades & Release Readiness:**
+  - **`A` (`90–100`)**, zero P0/P1 → **`🟢 READY TO MERGE`**
+  - **`B` (`75–89`)**, zero P0/P1 → **`🟡 MERGE WITH MINOR NOTES`**
+  - **`C` (`60–74`)** or any P1 Major → **`🟠 FIX BEFORE MERGE`**
+  - **`D` (`45–59`) / `F` (`0–44`)** with non-security P0 → **`🟠 FIX BEFORE MERGE (BLOCKER)`**
+  - Any `security` P0 *(auto-enabled!)* or `--block-release` (data corruption/loss P0) → **`🔴 DO NOT MERGE — SECURITY / DATA RISK`**
+
+```sh
+# P1 Major bug with N/A security -> Grade C 70/100 (FIX BEFORE MERGE)
+code-review-prep \
+  --score '{"correctness":92,"security":"N/A","architecture":94,"tests":90,"performance":96,"maintainability":95}' \
+  --blockers '[]' --majors '["correctness"]' --minors '[]'
+
+# P0 security blocker -> automatically DO NOT MERGE — SECURITY / DATA RISK (Grade D 50/100)
+code-review-prep \
+  --score '{"correctness":95,"security":95,"architecture":92,"tests":90,"performance":95,"maintainability":94}' \
+  --blockers '["security"]'
+```
 
 ---
 
-## Next Step
+## Customizing Architecture (`MVI`, `MVVM`, `Modular`, `Hexagonal`) & Zero-Token Ignores
 
-Read **[HOW_TO_USE.md](HOW_TO_USE.md)** for full setup steps, chat prompt recipes (`quick`, `standard`, `deep security`), `AGENTS.md` architecture templates (Modular MVI / MVVM / Hexagonal), and exact scoring formulas.
+Tailor `code-review` per repository at two optional levels (zero penalty if absent):
+
+1. **Human & LLM Review Rules (`.codereview.md`, `AGENTS.md`, and/or `CLAUDE.md`):** Put architecture, module boundary, and out-of-scope rules in `<repo>/.codereview.md` (overrides overlapping review rules in `AGENTS.md`/`CLAUDE.md`).
+2. **Zero-Token Pre-Scanner Filters (`.codereview.json`):** Filter ignored paths, pre-scan tags, or filename security signals **at 0 tokens** before the LLM starts (`--no-config` disables temporarily; `--config PATH` tests an alternate profile).
+
+| `.codereview.json` Field | Purpose |
+| --- | --- |
+| `architecture` | Short label shown on the triage card (`multi-module-mvi`, `single-module-mvvm`, `hexagonal`, `monolith`). |
+| `ignorePaths` | Globs or folder prefixes skipped completely in both Git diff and `--files` modes. |
+| `ignoreScans` | Pre-scan tags to skip (e.g. `kt_physical_dir`, `kt_not_null_assert`, `rust_unwrap_panic`, `ts_unsafe_cast`, `swift_unchecked_sendable`, `py_bare_except`, `sql_blocking_ddl`). |
+| `ignoreSecuritySignals` | Path globs that won't auto-load `references/security.md` by filename alone (real secret/security hits inside them still trigger). |
+| `extraRefs` | Optional extra `references/*.md` filenames to always include (e.g. `["security.md"]`). |
+
+<details>
+<summary><strong>Copy-Paste Templates: <code>.codereview.json</code>, Modular MVI, Pragmatic MVVM &amp; Hexagonal Backend</strong></summary>
+
+#### `.codereview.json` ([`examples/codereview.example.json`](examples/codereview.example.json))
+
+```json
+{
+  "architecture": "multi-module-mvi",
+  "ignorePaths": ["**/generated/**", "app/src/debug/**", "docs/**"],
+  "ignoreScans": ["kt_physical_dir"],
+  "ignoreSecuritySignals": ["fixtures/**"],
+  "extraRefs": []
+}
+```
+
+#### A) Multi-Module Clean Architecture + MVI ([`examples/AGENTS-modular-mvi.example.md`](examples/AGENTS-modular-mvi.example.md))
+
+```markdown
+## Code review
+- **Architecture:** Multi-module Clean Architecture + MVI (`UiState`, `UiIntent`, `UiEffect`).
+- **Module boundaries (P1 if violated):**
+  - `:feature:*` modules must NEVER import `:data:*` or platform SDKs directly (only `:core:*` and `:domain:*`).
+  - `:domain` must remain pure Kotlin with zero Android, Compose, or Retrofit imports.
+- **MVI rules:** Single immutable `StateFlow<UiState>`, one-shot events via buffered `Channel`/`UiEffect` (never sticky state), atomic updates via `_state.update { it.copy(...) }`, zero business logic in Composables.
+- **Ignore / Out of scope:** Skip RTL/i18n checks on internal debug screens and ignore missing Compose UI tests unless requested.
+```
+
+#### B) Single-Module Pragmatic MVVM ([`examples/codereview-mvvm.example.md`](examples/codereview-mvvm.example.md))
+
+```markdown
+# Project Code Review Rules (Single-Module Pragmatic MVVM)
+- **Architecture:** Single-module pragmatic MVVM (`Screen -> ViewModel -> Repository`). Do **not** flag missing `UseCase` classes or multi-module splits.
+- **MVVM rules (P1 if violated):** ViewModels expose read-only `StateFlow<UiState>`, never hold `Context`/`Activity`/`View`, delegate I/O to Repositories, and mutate state via `.update { it.copy(...) }`.
+- **Ignore / Out of scope:** Ignore `kt_physical_dir` (LTR-only app) and skip KDoc/documentation nits on internal classes.
+```
+
+#### C) Backend Hexagonal / Clean Architecture ([`examples/codereview-hexagonal.example.md`](examples/codereview-hexagonal.example.md))
+
+```markdown
+# Project Code Review Rules (Hexagonal Backend)
+- **Architecture:** Hexagonal (`domain -> application -> infrastructure -> presentation/routes`).
+- **Boundaries (P1 if violated):** `domain/` stays pure (zero SQL drivers, HTTP frameworks, or env lookups); `presentation/` validates inputs, enforces AuthN/RBAC middleware, and delegates logic to `application/`.
+- **Financial & DB invariants (P0 if violated):** Exact integer minor units for money, single-transaction multi-table writes (`FOR UPDATE` + idempotency keys), and `CREATE INDEX CONCURRENTLY` on prod migrations.
+- **Ignore / Out of scope:** Ignore seed scripts under `scripts/seed/` and fixtures under `tests/fixtures/`.
+```
+
+</details>
+
+---
+
+## Bundled Examples, Token Tips & Uninstall
+
+### Examples (`examples/`)
+- [`examples/triage-demo.sh`](examples/triage-demo.sh) — Direct file-mode pre-scan demo (`--files`).
+- [`examples/score-demo.sh`](examples/score-demo.sh) — Deterministic P1 + `N/A` scorecard demo.
+- [`examples/codereview.example.json`](examples/codereview.example.json) — `.codereview.json` zero-token ignore & architecture template.
+- [`examples/AGENTS-modular-mvi.example.md`](examples/AGENTS-modular-mvi.example.md) · [`examples/codereview-mvvm.example.md`](examples/codereview-mvvm.example.md) · [`examples/codereview-hexagonal.example.md`](examples/codereview-hexagonal.example.md) — Architecture rule templates.
+
+### Keeping Token Usage Minimal on Large (`L` / `XL`) Reviews
+1. Always start with `code-review-prep` (replaces blind multi-file reads with a compact 30-line triage card).
+2. For 50–100+ file branches, scope reviews per layer/commit (`--paths backend/`, `--paths mobile/data/`) so context stays under ~80K–100K.
+3. Pair with `file-outline` on >250-line files to read only exact line slices around changed hunks.
+4. Never paste raw build logs or full files into chat — let the skill run targeted `rg` and slice reads on demand.
+
+### Uninstalling
+
+```sh
+rm -rf ~/.gemini/config/skills/code-review ~/.claude/skills/code-review ~/.cursor/skills/code-review ~/.agents/skills/code-review
+rm -f ~/.local/bin/code-review-prep
+```

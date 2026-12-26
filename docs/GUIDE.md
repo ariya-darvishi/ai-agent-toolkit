@@ -1,6 +1,8 @@
-# How to Use the AI Agent Toolkit
+# User Guide — AI Agent Toolkit
 
 Complete installation, configuration, and day-to-day operational manual for all **6 custom Python CLI utilities**, **4 Agent Skills**, **project rule/ignore templates**, **practice examples**, and **optional third-party integrations**.
+
+← Back to **[Repository Overview](../README.md)** · Browse visual previews in **[Output Gallery (`SHOWCASE.md`)](SHOWCASE.md)**
 
 ---
 
@@ -106,7 +108,7 @@ file-outline src/ui/HomeScreen.kt --include-previews
 file-outline src/ui/HomeScreen.kt --no-color
 ```
 
-Full switch reference: [`tools/file-outline/README.md`](tools/file-outline/README.md).
+Full switch reference: [`tools/file-outline/README.md`](../tools/file-outline/README.md).
 
 ---
 
@@ -140,9 +142,9 @@ session-monitor --file tests/fixtures/rollout-demo.jsonl --price 2.5,0.25,15
 - **Missing metrics remain `n/a` (`null` in JSON):** Never fabricated as `0`.
 - **`--today` coverage:** Separates `complete` totals from `partial` `calculable` sums with `sessions_with_data` / `sessions_without_data`.
 - **Safe tool/MCP breakdown:** Normalizes MCP calls to `mcp:<server>/<tool>` and prints only safe file basenames or command executables — never full paths or raw arguments.
-- **Explicit pricing only:** Copy [`tools/session-monitor/pricing.example.json`](tools/session-monitor/pricing.example.json) to `~/.local/state/token-guide-v2/pricing.json` (keyed by exact model ID) or pass `--pricing` / `--price`. Cache write charges, tiers, quotas, and taxes are not modeled; confirm real billing in your provider dashboard.
+- **Explicit pricing only:** Copy [`tools/session-monitor/pricing.example.json`](../tools/session-monitor/pricing.example.json) to `~/.local/state/token-guide-v2/pricing.json` (keyed by exact model ID) or pass `--pricing` / `--price`. Cache write charges, tiers, quotas, and taxes are not modeled; confirm real billing in your provider dashboard.
 
-Full switch reference: [`tools/session-monitor/README.md`](tools/session-monitor/README.md).
+Full switch reference: [`tools/session-monitor/README.md`](../tools/session-monitor/README.md).
 
 ---
 
@@ -199,7 +201,7 @@ sh tools/step-budget/reset-claude.sh <SESSION_ID>   # Reset one Claude Code sess
 sh tools/step-budget/smoke-test.sh                  # Run isolated hook smoke tests
 ```
 
-Full switch reference: [`tools/step-budget/README.md`](tools/step-budget/README.md).
+Full switch reference: [`tools/step-budget/README.md`](../tools/step-budget/README.md).
 
 ---
 
@@ -263,7 +265,7 @@ session-handoff --no-transcript --dry-run \
 session-handoff --plan 01-billing-refund --sync-progress
 ```
 
-Full switch reference: [`tools/session-handoff/README.md`](tools/session-handoff/README.md).
+Full switch reference: [`tools/session-handoff/README.md`](../tools/session-handoff/README.md).
 
 ---
 
@@ -301,7 +303,7 @@ phased-plan done 01-billing-refund 1 all --confirm-all
 
 > **Note:** Custom user-written `Next Exact Action` prose in `progress.md` is preserved automatically during `done` and `add-task` unless you pass `--sync-next`.
 
-Full switch reference: [`tools/phased-plan/README.md`](tools/phased-plan/README.md).
+Full switch reference: [`tools/phased-plan/README.md`](../tools/phased-plan/README.md).
 
 ---
 
@@ -311,7 +313,7 @@ Full switch reference: [`tools/phased-plan/README.md`](tools/phased-plan/README.
 
 ### Why It Stays Fast & Low-Token
 1. **Zero-Token Pre-Scanner (`code-review-prep`):** Runs locally on Git diffs (or standalone files outside Git via `--files`), filters lockfiles/generated bundles, classifies PR size (`S/M/L/XL`), pre-scans **both `+` lines and untracked files**, strips comment noise, detects **deleted security guards (`removed_guard`) on `-` lines**, and routes only the exact `references/*.md` files needed.
-2. **Progressive Disclosure (8 On-Demand Checklists):** The core [`tools/code-review/SKILL.md`](tools/code-review/SKILL.md) is only **73 lines**. Unused language/infra checklists (including `sql-infra.md` for SQL/Docker/CI) are **never loaded** — costing 0 tokens and 0 score penalties when your project doesn't use them.
+2. **Progressive Disclosure (8 On-Demand Checklists):** The core [`tools/code-review/SKILL.md`](../tools/code-review/SKILL.md) is only **73 lines**. Unused language/infra checklists (including `sql-infra.md` for SQL/Docker/CI) are **never loaded** — costing 0 tokens and 0 score penalties when your project doesn't use them.
 3. **Deterministic A–F Quality Grading (0–100):** Six percentage-weighted dimensions (`correctness: 25%`, `security: 25%`, `architecture: 15%`, `tests: 15%`, `performance: 10%`, `maintainability: 10%`), explicit `"N/A"` exclusion so unrelated dimensions don't inflate grades, per-dimension severity deductions (`−35` P0 / `−15` P1 / `−5` P2), round readiness gates (`<=50` P0, `<=70` P1), and automatic `🔴 DO NOT MERGE — SECURITY / DATA RISK` on any `security` P0.
 
 ### Standalone Terminal Commands (0 Tokens)
@@ -332,9 +334,9 @@ code-review-prep \
 
 - **`standard`** *(default)*: Full 6-dimension audit + backwards-compatibility, resilience & AI-trap checks + deterministic A–F Quality Grade & Release Readiness.
 - **`quick`**: Ultra-fast pre-commit check — Readiness verdict + `P0`/`P1` bugs, crashes, removed guards, and security flaws only (skips `--score` and numeric grading for lowest tokens).
-- **`deep` / `security`**: Full threat model with mandatory [`references/security.md`](tools/code-review/references/security.md).
+- **`deep` / `security`**: Full threat model with mandatory [`references/security.md`](../tools/code-review/references/security.md).
 
-Full manual, scoring formulas & prompt recipes: [`tools/code-review/README.md`](tools/code-review/README.md) and [`tools/code-review/HOW_TO_USE.md`](tools/code-review/HOW_TO_USE.md).
+Full manual, scoring formulas, architecture templates & prompt recipes: [`tools/code-review/README.md`](../tools/code-review/README.md).
 
 ---
 
@@ -349,13 +351,13 @@ All four skills follow the same design principle: compact `SKILL.md` instruction
 | **`session-monitor`** | *"Use `session-monitor` on this session and advise whether to continue, `/compact`, or run `session-handoff`."* · Claude Code: `/session-monitor` |
 | **`code-review`** | *"Use `code-review` (standard / quick / deep security) to review this branch against `main`."* · Claude Code: `/code-review` |
 
-Full details and client installation paths: [`tools/README.md`](tools/README.md).
+Full details and client installation paths: [`tools/README.md`](../tools/README.md).
 
 ---
 
 ## 9. Project Rules, `AGENTS.md`, `CLAUDE.md` & Ignore Templates
 
-Merge templates from [`templates/`](templates/README.md) selectively into each target repository:
+Merge templates from [`templates/`](../templates/README.md) selectively into each target repository:
 
 - **`AGENTS.md`** — Enforces narrow discovery (`rg` / `file-outline` / `graphify`) and prevents opening raw `graphify-out/graph.json`.
 - **`CLAUDE.md`** — Concise Claude Code entry point that imports `@AGENTS.md` (keeping one single source of truth across all clients).
@@ -366,13 +368,13 @@ Merge templates from [`templates/`](templates/README.md) selectively into each t
 - **`.graphifyrc`** — Caps Graphify query budget (`1500`) and depth (`2`).
 - **`.cursor/rules/*.mdc` & `.agents/rules/verification.md`** — Glob-triggered rules loaded only when matching files are touched.
 
-Full file-by-file breakdown: [`templates/README.md`](templates/README.md).
+Full file-by-file breakdown: [`templates/README.md`](../templates/README.md).
 
 ---
 
 ## 10. Optional Third-Party Tools
 
-Independent external tools that complement this toolkit (detailed in [`integrations/README.md`](integrations/README.md)):
+Independent external tools that complement this toolkit (detailed in [`integrations/README.md`](../integrations/README.md)):
 
 - **`ripgrep` (`rg`)** — Ultra-fast literal text (`rg -n -F`) and filename (`rg --files -g`) search (`sh integrations/ripgrep/install-macos.sh` / `install-ubuntu.sh`).
 - **`Graphify` (`0.9.131`)** — Local cross-module code knowledge graph (`sh integrations/graphify/install.sh`; requires `uv` + Python 3.12).
@@ -404,7 +406,7 @@ sh tools/step-budget/smoke-test.sh     # Standalone hook smoke tests
 code-review-prep --score '{"correctness":96,"security":100,"architecture":94,"tests":92,"performance":96,"maintainability":94}'
 ```
 
-Details of every test case: [`tests/README.md`](tests/README.md).
+Details of every test case: [`tests/README.md`](../tests/README.md).
 
 ### Clean Rollback
 

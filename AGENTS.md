@@ -6,7 +6,7 @@ Repository working agreement for coding agents and contributors (Antigravity, Cl
 - **Self-Contained Tools & Skills (`tools/`):** `code-review/` (Python 3.9+ stdlib + 8 checklists), `file-outline/`, `phased-plan/` (incl. `SKILL.md` + `demo/plans/`), `session-handoff/` (`SKILL.md`), `session-monitor/` (`SKILL.md`), `step-budget/` (Python 3.10+ stdlib)
 - **Project Templates (`templates/`):** Drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, `.agents/`, ignore files, `.graphifyrc`
 - **Optional Third-Party Integrations (`integrations/`):** `context-mode/` (incl. `fixtures/gradle-debug.log`), `rtk/`, `graphify/`, `ripgrep/`
-- **Docs & Output Gallery (`docs/`):** `SHOWCASE.md`, `formula.txt`, `measurement.csv`, `verify.sh`
+- **Docs & Output Gallery (`docs/`):** `GUIDE.md`, `SHOWCASE.md`, `formula.txt`, `measurement.csv`, `verify.sh`
 - **Unified Installer & Isolated Tests:** `install.sh`, `tools/code-review/install.sh`, `tests/`
 
 ## Non-Negotiable Engineering Invariants
@@ -19,7 +19,7 @@ Repository working agreement for coding agents and contributors (Antigravity, Cl
    - Keep missing telemetry explicitly unknown (`n/a` / `null`) — never fabricate `0` or invent API prices.
 4. **Strict privacy & mock-only fixtures:** Never commit personal paths, usernames, real emails, real conversation IDs, credentials, or proprietary project names. All files under `tools/*/examples/`, `tools/phased-plan/demo/`, `integrations/*/examples/`, `integrations/*/fixtures/`, `docs/`, and `tests/fixtures/` must stay 100% synthetic/mock.
 5. **Narrow discovery & token hygiene:** Search first with `rg -n -F` / `rg --files -g` and `tools/file-outline/file-outline.py` before reading targeted line slices. Batch independent reads and checks in parallel.
-6. **Keep docs & switches synced:** Any CLI switch, default threshold, or example-path change MUST update the tool's `README.md`, root `README.md`, and `HOW_TO_USE.md` (verify zero broken relative links and GitHub `#anchor`s).
+6. **Keep docs & switches synced:** Any CLI switch, default threshold, or example-path change MUST update the tool's `README.md`, root `README.md`, and `docs/GUIDE.md` (verify zero broken relative links and GitHub `#anchor`s).
 
 ## Verification Commands
 Run before reporting completion (all tests execute in disposable temp directories without modifying live `$HOME`):
