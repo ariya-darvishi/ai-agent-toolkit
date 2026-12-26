@@ -1,0 +1,31 @@
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Local agent state & generated artifacts (never commit)
+.handoffs/
+graphify-out/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Secrets & local env files
+.env
+.env.*
+*.pem
+*.key
+
+# Keep synthetic log fixture tracked
+!integrations/context-mode/fixtures/gradle-debug.log
