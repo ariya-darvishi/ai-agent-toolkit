@@ -2,7 +2,7 @@
 
 See what every tool in **AI Agent Toolkit** actually looks like in your terminal before installing a single file. Every snippet below is captured directly from the bundled CLIs using **100% synthetic/mock fixtures** (`--no-color` shown for crisp Markdown rendering; interactive terminals render full ANSI colors automatically).
 
-> **0 AI tokens · 0 external dependencies:** Every output below is produced locally in milliseconds using Python's standard library (plus optional `rg` in section 7).
+> **0 AI tokens · 0 external dependencies:** Every terminal card below is produced locally in milliseconds using Python's standard library (plus optional `rg` in section 7); section 1 also includes a rendered preview of the full chat review report produced by the `code-review` skill.
 
 ---
 
@@ -43,7 +43,7 @@ See what every tool in **AI Agent Toolkit** actually looks like in your terminal
 ╰─ 💡 Load ONLY listed references/*.md · inspect every hit directly · never guess.
 ```
 
-### Deterministic Quality Grade (`sh tools/code-review/examples/score-demo.sh`)
+### Deterministic Quality Grade — P1 Example (`sh tools/code-review/examples/score-demo.sh`)
 
 ```text
 ╭─ Code Review · Quality Grade ─────────────────────────── 🟠 FIX BEFORE MERGE
@@ -57,6 +57,74 @@ See what every tool in **AI Agent Toolkit** actually looks like in your terminal
 │  maintainability (10%)  [██████████]  95/100
 ╰─ Release Readiness: 🟠 FIX BEFORE MERGE
 ```
+
+### Full Agent Review Report (`code-review` Skill in Chat)
+
+After reading only the 3 checklists listed by `code-review-prep` above (`security.md`, `sql-infra.md`, `ts-js.md`) and computing the score deterministically (`--blockers '["security"]' --majors '["performance"]' --minors '["correctness"]'`), the agent produces a structured, evidence-backed report with exact `file:line` quotes, exploit/bug impact, drop-in minimal fixes, and missing tests (without modifying repository files):
+
+> ### 🔴 DO NOT MERGE — SECURITY / DATA RISK · Grade D (`50/100`) `█████░░░░░`
+> **Readiness Gate:** Gated from `80` → `50` (`1 P0 blocker → max 50`; auto-blocked on `security` P0)
+> **Scope:** `demo-api` (`src/refunds.ts`, `migrations/0021_refunds.sql`) · **Diff Size:** `S` (`+2 / -2`) · **Mode:** `standard` · **Loaded Refs:** `security.md`, `sql-infra.md`, `ts-js.md`
+>
+> - **Release blocker:** `requireAuth(user)` was removed from the refund handler (`src/refunds.ts`), exposing an unauthenticated refund path.
+> - **Zero-downtime risk:** `migrations/0021_refunds.sql` builds a blocking index on `refunds` without `CONCURRENTLY`.
+> - **Input validation & tests:** Request body is cast with `as any` without schema validation, and no regression test verifies `401 Unauthorized` on unauthenticated calls.
+
+#### Quality Breakdown
+
+| Dimension | Weight | Bar | Score | Notes |
+| --- | :-: | --- | :-: | --- |
+| `correctness` | 25% | `█████████░` | `87/100` | `· 1 P2 (−5)` unvalidated `as any` payload |
+| `security` | 25% | `██████░░░░` | `60/100` | `✕ 1 P0 (−35)` removed `requireAuth` guard |
+| `architecture` | 15% | `█████████░` | `92/100` | Clean module boundary |
+| `tests` | 15% | `████████░░` | `82/100` | Missing `401` auth & malformed-body tests |
+| `performance` | 10% | `████████░░` | `80/100` | `⚠ 1 P1 (−15)` blocking table-lock DDL |
+| `maintainability` | 10% | `█████████░` | `94/100` | Concise diff |
+
+#### Findings
+
+##### [🔴 P0 · security · high confidence] `src/refunds.ts:1` — Authentication Guard Removed from Refund Handler
+```diff
+- requireAuth(user);
+```
+- **Impact:** Any unauthenticated caller can invoke the refund endpoint and trigger unauthorized refunds.
+- **Minimal Fix:**
+```ts
+requireAuth(user);
+```
+
+##### [🟠 P1 · performance · high confidence] `migrations/0021_refunds.sql:1` — Blocking Non-Concurrent Index on Production Table
+```sql
+CREATE INDEX idx_refunds_user ON refunds(user_id);
+```
+- **Impact:** Acquires a `SHARE` lock on `refunds` for the entire index build, blocking concurrent writes and checkout/refund traffic during deployment.
+- **Minimal Fix:**
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_refunds_user ON refunds(user_id);
+```
+
+##### [🟡 P2 · correctness · high confidence] `src/refunds.ts:1` — Unvalidated Request Body via `as any`
+```ts
+const payload = (await req.json()) as any;
+```
+- **Impact:** Malformed payloads or missing/negative refund amounts bypass compile-time and runtime checks before reaching billing logic.
+- **Minimal Fix:**
+```ts
+const payload = RefundRequestSchema.parse(await req.json());
+```
+
+#### Pre-Scan Disposition
+
+| Check | Outcome | Notes |
+| --- | --- | --- |
+| `removed_guard` | 🔴 Confirmed (1) | `src/refunds.ts:1` — `requireAuth(user)` deleted without replacement |
+| `sql_blocking_ddl` | 🔴 Confirmed (1) | `migrations/0021_refunds.sql:1` — missing `CONCURRENTLY` |
+| `ts_unsafe_cast` | 🔴 Confirmed (1) | `src/refunds.ts:1` — `as any` on untrusted HTTP JSON body |
+
+#### Verification & Missing Tests
+- Add an integration test asserting `POST /refunds` without a session returns `401 Unauthorized` and triggers zero ledger mutations.
+- Add a negative test asserting malformed JSON / negative amounts return `400 Bad Request`.
+- Verify locally after fixing: `npm test -- refunds.test.ts`
 
 → Full docs & standalone installer: [`tools/code-review/README.md`](../tools/code-review/README.md) · [`tools/code-review/HOW_TO_USE.md`](../tools/code-review/HOW_TO_USE.md)
 

@@ -64,6 +64,37 @@ All examples below use **100% synthetic/mock data** rendered directly by the bun
 ╰─ Release Readiness: 🟠 FIX BEFORE MERGE
 ```
 
+<details>
+<summary><strong>Preview: Full <code>code-review</code> Skill Report in Chat (Exact <code>file:line</code>, Quoted Code, Impact &amp; Minimal Fix)</strong></summary>
+
+> #### 🔴 DO NOT MERGE — SECURITY / DATA RISK · Grade D (`50/100`) `█████░░░░░`
+> **Readiness Gate:** Gated from `80` → `50` (`1 P0 blocker → max 50`; auto-blocked on `security` P0)
+> **Scope:** `demo` (`src/refunds.ts`, `migrations/0021_refunds.sql`) · **Diff Size:** `S` (`+3 / -2`) · **Mode:** `standard` · **Loaded Refs:** `security.md`, `sql-infra.md`, `ts-js.md`
+
+##### [🔴 P0 · security · high confidence] `src/refunds.ts:1` — Authentication Guard Removed from Refund Handler
+```diff
+- requireAuth(user);
+```
+- **Impact:** Any unauthenticated caller can invoke the refund endpoint and trigger unauthorized refunds.
+- **Minimal Fix:**
+```ts
+requireAuth(user);
+```
+
+##### [🟠 P1 · performance · high confidence] `migrations/0021_refunds.sql:1` — Blocking Non-Concurrent Index on Production Table
+```sql
+CREATE INDEX idx_refunds_user ON refunds(user_id);
+```
+- **Impact:** Holds a `SHARE` lock on `refunds` for the entire index build, blocking concurrent writes during deployment.
+- **Minimal Fix:**
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_refunds_user ON refunds(user_id);
+```
+
+*Includes Quality Breakdown table, `P2`/`P3` findings, Pre-Scan Disposition (`Confirmed` / `Safe` / `Needs Context`), and Missing Tests + Verification commands — see the full report in [`docs/SHOWCASE.md`](docs/SHOWCASE.md) or [`tools/code-review/README.md`](tools/code-review/README.md).*
+
+</details>
+
 ### `session-monitor` — Local Token, Cache, Spike & Cost Audit
 
 ```text

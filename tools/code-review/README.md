@@ -27,7 +27,7 @@ An ultra-token-efficient, security-first **Agent Skill** (`code-review`) paired 
 ╰─ 💡 Load ONLY listed references/*.md · inspect every hit directly · never guess.
 ```
 
-### Deterministic A–F Quality Grade (`--score`)
+### Deterministic A–F Quality Grade (`--score` — P1 Example)
 
 ```text
 ╭─ Code Review · Quality Grade ─────────────────────────── 🟠 FIX BEFORE MERGE
@@ -41,6 +41,65 @@ An ultra-token-efficient, security-first **Agent Skill** (`code-review`) paired 
 │  maintainability (10%)  [██████████]  95/100
 ╰─ Release Readiness: 🟠 FIX BEFORE MERGE
 ```
+
+### Sample Agent Review Report (What You See in Chat)
+
+Running the `code-review` skill on the `demo` diff above produces a complete, read-only review with a **Release Readiness verdict**, **exact `file:line` source quotes**, **concrete impact**, **minimal drop-in fixes**, **Pre-Scan Disposition**, and **missing tests**:
+
+> #### 🔴 DO NOT MERGE — SECURITY / DATA RISK · Grade D (`50/100`) `█████░░░░░`
+> **Readiness Gate:** Gated from `80` → `50` (`1 P0 blocker → max 50`; auto-blocked on `security` P0)
+> **Scope:** `demo` (`src/refunds.ts`, `migrations/0021_refunds.sql`) · **Diff Size:** `S` (`+3 / -2`) · **Mode:** `standard` · **Loaded Refs:** `security.md`, `sql-infra.md`, `ts-js.md`
+>
+> - **Release blocker:** `requireAuth(user)` was removed from the refund handler (`src/refunds.ts`), opening an unauthenticated refund path.
+> - **Zero-downtime risk:** `migrations/0021_refunds.sql` creates an index without `CONCURRENTLY`, locking writes during rollout.
+> - **Validation & tests:** Untrusted request JSON is cast with `as any`, and no test asserts `401 Unauthorized` on unauthenticated calls.
+
+| Dimension | Weight | Bar | Score | Notes |
+| --- | :-: | --- | :-: | --- |
+| `correctness` | 25% | `█████████░` | `87/100` | `· 1 P2 (−5)` unvalidated `as any` payload |
+| `security` | 25% | `██████░░░░` | `60/100` | `✕ 1 P0 (−35)` removed `requireAuth` guard |
+| `architecture` | 15% | `█████████░` | `92/100` | Clean module boundary |
+| `tests` | 15% | `████████░░` | `82/100` | Missing `401` auth & malformed-body tests |
+| `performance` | 10% | `████████░░` | `80/100` | `⚠ 1 P1 (−15)` blocking table-lock DDL |
+| `maintainability` | 10% | `█████████░` | `94/100` | Concise diff |
+
+#### [🔴 P0 · security · high confidence] `src/refunds.ts:1` — Authentication Guard Removed from Refund Handler
+```diff
+- requireAuth(user);
+```
+- **Impact:** Any unauthenticated caller can invoke the refund endpoint and trigger unauthorized refunds.
+- **Minimal Fix:**
+```ts
+requireAuth(user);
+```
+
+#### [🟠 P1 · performance · high confidence] `migrations/0021_refunds.sql:1` — Blocking Non-Concurrent Index on Production Table
+```sql
+CREATE INDEX idx_refunds_user ON refunds(user_id);
+```
+- **Impact:** Holds a `SHARE` lock on `refunds` for the entire index build, blocking concurrent writes during deployment.
+- **Minimal Fix:**
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_refunds_user ON refunds(user_id);
+```
+
+#### [🟡 P2 · correctness · high confidence] `src/refunds.ts:2` — Unvalidated Request Body via `as any`
+```ts
+const payload = (await req.json()) as any;
+```
+- **Impact:** Malformed payloads or negative refund amounts bypass validation before reaching billing logic.
+- **Minimal Fix:**
+```ts
+const payload = RefundRequestSchema.parse(await req.json());
+```
+
+| Check | Outcome | Notes |
+| --- | --- | --- |
+| `removed_guard` | 🔴 Confirmed (1) | `src/refunds.ts:1` — `requireAuth(user)` deleted without replacement |
+| `sql_blocking_ddl` | 🔴 Confirmed (1) | `migrations/0021_refunds.sql:1` — missing `CONCURRENTLY` |
+| `ts_unsafe_cast` | 🔴 Confirmed (1) | `src/refunds.ts:2` — `as any` on untrusted HTTP JSON body |
+
+**Verification & Missing Tests:** Add an unauthenticated `401 Unauthorized` refund test and a malformed-body `400 Bad Request` test, then run `npm test -- refunds.test.ts`. *(In **`quick`** mode, the numeric grade and table are skipped and only the Readiness verdict + `P0`/`P1` findings with exact quotes & fixes are emitted.)*
 
 ---
 
