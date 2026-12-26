@@ -1,0 +1,5 @@
+Assumptions: n calls, initial input B, constant net growth g >= 0, no truncation.
+input(i) = B + (i - 1) * g
+sum = n * B + n * (n - 1) * g / 2
+uncached = input - cached  (only when cached is a subset)
+illustrative USD = (uncached * p_input + cached * p_cached + output * p_output) / 1000000
