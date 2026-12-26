@@ -259,16 +259,16 @@ Recent tools: Read(BillingService.kt) · mcp:graphify/query_graph
 
 ## 5. `phased-plan` — Multi-Phase Progress Dashboard & Structural Checks
 
-**Why developers love it:** Keeps 50–100+ file features broken into small, fresh-session phases (`8–15` files each) with automated structural linting, atomic `progress.md` updates, and one-click fresh-session prompts (`next --copy`).
+**Why developers love it:** Enforces **1 phase = 1 repository** (`--phase-repos` & `check`) with optional concise filename suffixes (`--phase-naming short|full|none` — e.g. `phase-01-backend.md`, `phase-02-crm.md`), keeps 50–100+ file features sliced into fresh-session phases (`8–15` files each), atomically syncs `progress.md`, and copies fresh-session prompts (`next --copy`).
 
 ### Dashboard & Validation (`sh tools/phased-plan/examples/plan-read.sh`)
 
 ```text
-╭─ Phased Plan · Status ────────────────────────────────── 1 plan(s) · 0/6 tasks
+╭─ Phased Plan · Status ──────────────────────────────────────── 1 plan(s) · 0/6 tasks
 │  Plan        01-billing-refund  (Phase 01 (`todos/phase-01.md`))
 │  Progress    [░░░░░░░░░░░░░░]   0%  0/6 tasks  ·  updated 2026-12-25 19:33
-│    ○ phase-01.md    [░░░░░░░░]  0/3   [standard]  Phase 01 — Billing Refund (Step 1)
-│    ○ phase-02.md    [░░░░░░░░]  0/3   [standard]  Phase 02 — Billing Refund (Step 2)
+│    ○ phase-01.md          [░░░░░░░░]  0/3   [standard]  Phase 01 — Billing Refund (Step 1)
+│    ○ phase-02.md          [░░░░░░░░]  0/3   [standard]  Phase 02 — Billing Refund (Step 2)
 ╰─ 💡 Tip: run `phased-plan next <slug> --copy` to get the fresh-session prompt
 
 ╭─ Phased Plan · check ───────────────────────────────────────── 🟢 STRUCTURE OK

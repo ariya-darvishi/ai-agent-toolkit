@@ -17,10 +17,27 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
 | [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.2.1` | `mobile-app-review/v1.2.1` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
-| [`phased-plan`](tools/phased-plan/README.md) | `1.0.0` | `phased-plan/v1.0.0` | `phased-plan --version` |
+| [`phased-plan`](tools/phased-plan/README.md) | `1.1.0` | `phased-plan/v1.1.0` | `phased-plan --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.0.0` | `session-monitor/v1.0.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.0.0` | `step-budget/v1.0.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[phased-plan/v1.1.0]` — 2026-12-26
+
+### Added
+- **Strict `1 Phase = 1 Repository/Project` enforcement (`init` & `check`):**
+  - Added `--phase-repos repo1,repo2,...` to `phased-plan init` so multi-repository plans assign exactly one target repository per phase (auto-inferring `--phases` from the list when omitted, rejecting combined `--repo` + `--phase-repos`, and rejecting multi-repo values inside `--repo`).
+  - `phased-plan check` now flags any phase whose `Target Repository:` lists multiple repositories as a structural `ERROR` (while safely ignoring single-repo commentary in parentheses or after `—`/`–`).
+- **Optional phase filename suffixes (`--phase-naming short|full|none`):**
+  - **`short` (default when a repo is provided):** appends a concise role/layer suffix (`phase-01-backend.md`, `phase-02-mcp.md`, `phase-03-crm.md`, `phase-04-web.md`, `phase-05-mobile.md`, `phase-06-plans.md`) for clean readability in IDE sidebars and `phased-plan status`.
+  - **`full` (optional):** appends the full slugified project/repository name (`phase-01-acme-backend.md`, `phase-02-acme-mobile.md`).
+  - **`none` (optional, or when no repo is set):** keeps plain numbering (`phase-01.md`, `phase-02.md`) for full backward compatibility.
+- **Smart phase resolution & auto-sized `status` dashboard:**
+  - `resolve_phase_file()` resolves suffixed phase files seamlessly from bare numbers (`1`), zero-padded numbers (`01`), prefixes (`phase-01` / `phase-01.md`), or full filenames (`phase-01-backend.md`).
+  - `phased-plan status` dynamically sizes the filename column (`min 20` chars) so suffixed phase filenames align cleanly without wrapping.
+- Updated the colocated `phased-planning` Agent Skill ([`tools/phased-plan/SKILL.md`](tools/phased-plan/SKILL.md)), tool documentation, and offline integration tests in [`tests/check.py`](tests/check.py).
 
 ---
 

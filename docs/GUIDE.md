@@ -95,7 +95,7 @@ Each module keeps its own full reference, CLI switches, environment variables, s
 | **`session-monitor`** | [`tools/session-monitor/README.md`](../tools/session-monitor/README.md) | 5-client transcript paths, token/cache/MCP spike audits, pricing JSON & switches |
 | **`step-budget-hook.py`** | [`tools/step-budget/README.md`](../tools/step-budget/README.md) | 3-tier escalation ladder, 300K/1M context presets, client hook configs, `--doctor` & resets |
 | **`session-handoff`** | [`tools/session-handoff/README.md`](../tools/session-handoff/README.md) | `.gitignore` setup, `--pick --emergency` zero-token quota recovery, multi-repo & patch options |
-| **`phased-plan`** | [`tools/phased-plan/README.md`](../tools/phased-plan/README.md) | CLI vs. Skill vs. Developer workflow, scaffolding, validation, sync & [practice demo](../tools/phased-plan/demo/README.md) |
+| **`phased-plan`** | [`tools/phased-plan/README.md`](../tools/phased-plan/README.md) | CLI vs. Skill vs. Developer workflow, 1-phase-1-repo enforcement (`--phase-repos`), optional `--phase-naming short\|full\|none` suffixes, validation, sync & [practice demo](../tools/phased-plan/demo/README.md) |
 | **`code-review` & `code-review-prep`** | [`tools/code-review/README.md`](../tools/code-review/README.md) | Chat modes (`quick`/`standard`/`deep`), full sample report, deterministic A–F grading & `.codereview.md`/`.codereview.json` templates |
 | **`mobile-app-review` & `mobile-review-prep`** | [`tools/mobile-app-review/README.md`](../tools/mobile-app-review/README.md) | 360° Android/iOS/KMP/Swift-Android audit, 15 surgical `--focus` domains, `--auto-reports` (ComposeMetrics/SARIF/Lint/Gitleaks/Trivy/MobSF), `--doctor`, opt-in `--run-tools`, Android↔iOS `parity` & 4-team A–F scorecard |
 | **Repo Templates (`templates/`)** | [`templates/README.md`](../templates/README.md) | Drop-in `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.claude/rules/`, `.claude/settings.json`, `.cursorignore`, `.graphifyrc` |
@@ -120,7 +120,7 @@ All four skills pair compact `SKILL.md` instructions with local zero-token CLI h
 ## 4. End-to-End Daily Engineering Lifecycle
 
 1. **Discover narrowly:** Use `rg -n -F` / `rg --files -g` + [`file-outline`](../tools/file-outline/README.md) + line slices for known targets; use `graphify query` for unfamiliar cross-module flows.
-2. **Plan anything >5 files:** Run `phased-plan init`, invoke the `phased-planning` skill to freeze contracts + `Entry Anchors` + `Follow Pattern`, validate `phased-plan check` (`STRUCTURE OK`), and execute **one phase per fresh session** via `phased-plan next --copy`.
+2. **Plan anything >5 files:** Run `phased-plan init` (using `--phase-repos` for multi-repo work so **1 phase = 1 repo**, with short role suffixes like `phase-01-backend.md` by default or `--phase-naming full|none`), invoke the `phased-planning` skill to freeze contracts + `Entry Anchors` + `Follow Pattern`, validate `phased-plan check` (`STRUCTURE OK`), and execute **one phase per fresh session** via `phased-plan next --copy`.
 3. **Keep terminal noise small:** Filter everyday Git/test output with [`RTK`](../integrations/rtk/README.md); sanitize and index huge build logs via [`Context Mode MCP`](../integrations/context-mode/README.md).
 4. **Watch context health:** Rely on [`step-budget-hook.py`](../tools/step-budget/README.md) 3-tier alerts or run [`session-monitor`](../tools/session-monitor/README.md) on demand:
    - Under warning (`<80K`) → continue.
@@ -157,6 +157,6 @@ Details of every test case: [`tests/README.md`](../tests/README.md).
 | `session-handoff` exits with code `2` | Zero or multiple workspace-verified sessions matched non-interactively; run `session-handoff --sessions`, then pass `--pick`, `--agent <c> --sid <id>`, or `--no-transcript`. |
 | `session-handoff` refuses to write | `.handoffs/` must be gitignored and have zero tracked files (`echo '.handoffs/' >> .gitignore`). |
 | `session-monitor` shows `n/a` for costs | Provide `--pricing path/to/pricing.json` (exact model IDs) or demo `--price in,cached,out`. |
-| `phased-plan check` prints `REVIEW` | Unfilled `TBD` / `Draft` markers remain, or `## Handoff` exceeds 8 non-blank lines. |
+| `phased-plan check` prints `REVIEW` or `ERROR` | `REVIEW`: unfilled `TBD` / `Draft` markers remain, or `## Handoff` exceeds 8 non-blank lines. `ERROR`: broken links, missing sections, or a phase targeting multiple repositories (split so 1 phase = 1 repo). |
 | `code-review-prep` shows `FIX BEFORE MERGE` despite high numbers | A `P1 Major` finding (`--majors`) deducts `15` points on that dimension, gates the overall index at `<= 70` (`Grade C`), and enforces `FIX BEFORE MERGE` by design. |
 | `rtk` did not activate in Codex or Claude Code | `sh integrations/rtk/hooks.sh codex` and `sh integrations/rtk/hooks.sh claude` run `--dry-run` preview only; run `codex-apply` or `claude-apply` to activate. |
