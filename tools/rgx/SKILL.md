@@ -30,6 +30,7 @@ Use `rgx` via the shell tool instead of reading whole files, running verbose `gr
    rgx find "Client" --module BillingKit --compact
    rgx find "BASE_URL" --in service-a service-b --name "Config.kt" --compact
    rgx find "status" --in src/Order.kt --lines 40:120 --skip-comments --compact
+   rgx find 'oldCall($ARG)' --ast --in src/ --compact    # Structural AST search (requires ast-grep; ignores strings/comments)
    ```
    Every `rgx find` hit includes `path:line:col` and the enclosing symbol (`[fun ...]`, `[class ...]`, `[func ...]`, `[def ...]`), so you can read only the exact targeted slice afterward.
 
@@ -44,11 +45,16 @@ Use `rgx` via the shell tool instead of reading whole files, running verbose `gr
    ```sh
    rgx rename UserRepo AccountRepo --package com.example.billing --preserve-case --apply
    ```
-4. **Multi-pair atomic refactors (zero chaining collisions):**
+4. **Structural AST rewrites (when `ast-grep` is installed — check `rgx doctor`):**
+   ```sh
+   rgx replace 'oldCall($ARG)' 'newCall($ARG, true)' --ast --in src/   # dry-run AST preview (ignores strings/comments)
+   rgx replace 'oldCall($ARG)' 'newCall($ARG, true)' --ast --in src/ --apply
+   ```
+5. **Multi-pair atomic refactors (zero chaining collisions):**
    ```sh
    rgx replace --map OldA=NewA --map OldB=NewB --in src/ --word --apply
    ```
-5. **Instant safe rollback (SHA-256 verified):**
+6. **Instant safe rollback (SHA-256 verified):**
    ```sh
    rgx history
    rgx undo --dry-run

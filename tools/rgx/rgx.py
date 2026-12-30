@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 import argparse
 import difflib
@@ -197,6 +197,37 @@ def which_rg(no_rg: bool = False) -> Optional[str]:
     if no_rg or os.getenv("RGX_NO_RG") == "1":
         return None
     return shutil.which("rg")
+
+
+def which_fd(no_fd: bool = False) -> Optional[str]:
+    if no_fd or os.getenv("RGX_NO_FD") == "1":
+        return None
+    return shutil.which("fd") or shutil.which("fdfind")
+
+
+_AST_GREP_CACHE: Tuple[bool, Optional[str]] = (False, None)
+
+
+def which_ast_grep() -> Optional[str]:
+    """Locate ast-grep binary (verifying `sg` is ast-grep and not shadow-utils sg)."""
+    global _AST_GREP_CACHE
+    if _AST_GREP_CACHE[0]:
+        return _AST_GREP_CACHE[1]
+    direct = shutil.which("ast-grep")
+    if direct:
+        _AST_GREP_CACHE = (True, direct)
+        return direct
+    sg = shutil.which("sg")
+    if sg:
+        try:
+            p = subprocess.run([sg, "--version"], capture_output=True, text=True, timeout=5)
+            if p.returncode == 0 and "ast-grep" in (p.stdout + p.stderr).lower():
+                _AST_GREP_CACHE = (True, sg)
+                return sg
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _AST_GREP_CACHE = (True, None)
+    return None
 
 
 def parse_size(spec: Optional[str]) -> Optional[int]:
@@ -1061,6 +1092,7 @@ def discover_files(
     pattern_regex: Optional[re.Pattern] = None,
     ignore_case_name: bool = True,
     use_rg: bool = True,
+    use_fd: bool = True,
     spotlight: bool = False,
     spotlight_pattern: Optional[str] = None,
     max_results: int = 0,
@@ -1079,6 +1111,57 @@ def discover_files(
         if sp is not None:
             raw_paths = sp
             engine = "spotlight"
+
+    # Optional fd fast path (supports files, dirs_only, include_dirs, hidden, no_ignore, max_depth)
+    fd_bin = which_fd(no_fd=not use_fd) if use_rg else None
+    existing_roots = [r for r in roots if r.exists()]
+    can_use_fd = (
+        engine == "python"
+        and fd_bin is not None
+        and bool(existing_roots)
+        and all(r.is_dir() for r in existing_roots)
+        and not any(str(r) == "/" for r in existing_roots)
+    )
+    if can_use_fd and fd_bin is not None:
+        fd_cmd: List[str] = [fd_bin, "--color", "never"]
+        if hidden:
+            fd_cmd.append("--hidden")
+        if no_ignore:
+            fd_cmd.append("--no-ignore")
+        if max_depth is not None:
+            fd_cmd.extend(["--max-depth", str(max_depth)])
+        if dirs_only:
+            fd_cmd.extend(["--type", "d"])
+        elif include_dirs:
+            fd_cmd.extend(["--type", "f", "--type", "d"])
+        else:
+            fd_cmd.extend(["--type", "f"])
+        for vcs in VCS_DIRS:
+            fd_cmd.extend(["--exclude", vcs])
+        for ex in excludes:
+            if not ex.startswith("/"):
+                fd_cmd.extend(["--exclude", ex])
+        if exts and not dirs_only and not include_dirs:
+            for ext in sorted(exts):
+                clean_ext = ext.lstrip(".")
+                if clean_ext:
+                    fd_cmd.extend(["-e", clean_ext])
+        fd_cmd.append(".")
+        fd_cmd.extend(str(r) for r in existing_roots)
+        try:
+            p = subprocess.run(fd_cmd, capture_output=True, text=True, timeout=60)
+            if p.returncode in (0, 1):
+                engine = "fd"
+                for line in p.stdout.splitlines():
+                    if line:
+                        raw_paths.append(Path(line))
+                if p.stderr:
+                    skipped_errors += sum(
+                        1 for ln in p.stderr.splitlines() if "Permission denied" in ln or "os error 13" in ln
+                    )
+        except (OSError, subprocess.SubprocessError):
+            raw_paths = []
+            engine = "python"
 
     rg_bin = which_rg(no_rg=not use_rg)
     can_use_rg = (
@@ -1498,6 +1581,308 @@ def _clip_line(line: str, max_len: int) -> str:
     if max_len <= 0 or len(line) <= max_len:
         return line
     return line[: max_len - 1] + "…"
+
+
+# ---------------------------------------------------------------------------
+# Optional ast-grep Structural Search & Read-Only Rewrite Engine
+# ---------------------------------------------------------------------------
+
+def _run_ast_grep_json(
+    ast_bin: str,
+    pattern: str,
+    targets: Sequence[Path],
+    rewrite: Optional[str] = None,
+    lang: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Run ast-grep in pure read-only --json=stream mode across chunked targets."""
+    if not targets:
+        return []
+    matches: List[Dict[str, Any]] = []
+    chunk_size = 200
+    for idx in range(0, len(targets), chunk_size):
+        chunk = [str(t) for t in targets[idx : idx + chunk_size]]
+        cmd: List[str] = [ast_bin, "run", "--pattern", pattern, "--json=stream"]
+        if rewrite is not None:
+            cmd.extend(["--rewrite", rewrite])
+        if lang:
+            cmd.extend(["--lang", lang])
+        cmd.append("--")
+        cmd.extend(chunk)
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        if p.returncode not in (0, 1):
+            err = (p.stderr or p.stdout or "").strip()
+            raise ValueError(f"ast-grep failed (exit {p.returncode}): {err[:300]}")
+        for line in p.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and obj.get("file"):
+                matches.append(obj)
+    return matches
+
+
+def _resolve_ast_targets(
+    roots: Sequence[Path],
+    explicit_files: Optional[Sequence[Path]],
+    name_globs: Sequence[str],
+    excludes: Sequence[str],
+    exts: Set[str],
+    hidden: bool,
+    no_ignore: bool,
+    max_depth: Optional[int],
+    max_size: Optional[int],
+    modified_secs: Optional[float],
+    use_rg: bool,
+    use_fd: bool,
+) -> List[Path]:
+    if explicit_files is not None:
+        cwd = Path.cwd().resolve()
+        out: List[Path] = []
+        for fp in explicit_files:
+            if not fp.is_file() or fp.is_symlink():
+                continue
+            if exts and fp.suffix.lower() not in exts:
+                continue
+            rel = display_path(fp, cwd, force_abs=False)
+            if name_globs and not _matches_name_globs(fp, rel, name_globs, ignore_case=False):
+                continue
+            if _is_excluded(fp, rel, excludes):
+                continue
+            out.append(fp.resolve())
+        return sorted(set(out), key=str)
+
+    entries, _, _ = discover_files(
+        roots=roots,
+        name_globs=name_globs,
+        excludes=excludes,
+        exts=exts,
+        hidden=hidden,
+        no_ignore=no_ignore,
+        max_depth=max_depth,
+        max_size=max_size,
+        modified_secs=modified_secs,
+        use_rg=use_rg,
+        use_fd=use_fd,
+    )
+    return [e["path"].resolve() for e in entries if not e["is_dir"] and not e["path"].is_symlink()]
+
+
+def search_content_ast(
+    ast_bin: str,
+    query: str,
+    roots: Sequence[Path],
+    explicit_files: Optional[Sequence[Path]] = None,
+    lang: Optional[str] = None,
+    before: int = 0,
+    after: int = 0,
+    name_globs: Sequence[str] = (),
+    excludes: Sequence[str] = (),
+    exts: Set[str] = frozenset(),
+    hidden: bool = False,
+    no_ignore: bool = False,
+    max_depth: Optional[int] = None,
+    max_size: Optional[int] = None,
+    modified_secs: Optional[float] = None,
+    line_range: Optional[Tuple[int, int]] = None,
+    detect_symbols: bool = True,
+    max_results: int = 200,
+    max_per_file: int = 0,
+    max_line_len: int = 300,
+    use_rg: bool = True,
+    use_fd: bool = True,
+) -> Dict[str, Any]:
+    targets = _resolve_ast_targets(
+        roots=roots,
+        explicit_files=explicit_files,
+        name_globs=name_globs,
+        excludes=excludes,
+        exts=exts,
+        hidden=hidden,
+        no_ignore=no_ignore,
+        max_depth=max_depth,
+        max_size=max_size,
+        modified_secs=modified_secs,
+        use_rg=use_rg,
+        use_fd=use_fd,
+    )
+    raw_matches = _run_ast_grep_json(ast_bin, pattern=query, targets=targets, rewrite=None, lang=lang)
+
+    matches: List[Dict[str, Any]] = []
+    file_counts: Dict[str, int] = {}
+    file_lines_cache: Dict[Path, List[str]] = {}
+    total_matches = 0
+    truncated = False
+
+    for obj in raw_matches:
+        fp = Path(obj["file"]).resolve()
+        rng = obj.get("range") or {}
+        st_pos = rng.get("start") or {}
+        en_pos = rng.get("end") or {}
+        line_no = int(st_pos.get("line", 0)) + 1
+        col_no = int(st_pos.get("column", 0)) + 1
+        if line_range and not (line_range[0] <= line_no <= line_range[1]):
+            continue
+
+        if fp not in file_lines_cache:
+            read_res = read_text_strict(fp)
+            file_lines_cache[fp] = read_res[0].splitlines() if read_res is not None else []
+        flines = file_lines_cache[fp]
+        raw_line = flines[line_no - 1] if 1 <= line_no <= len(flines) else str(obj.get("lines") or obj.get("text") or "").splitlines()[0]
+
+        end_line_no = int(en_pos.get("line", line_no - 1)) + 1
+        end_col = int(en_pos.get("column", col_no)) if end_line_no == line_no else len(raw_line)
+        s_idx = max(0, min(len(raw_line), col_no - 1))
+        e_idx = max(s_idx + 1, min(len(raw_line), end_col)) if raw_line else s_idx
+
+        fp_key = str(fp)
+        file_counts[fp_key] = file_counts.get(fp_key, 0) + 1
+        total_matches += 1
+
+        if max_per_file > 0 and file_counts[fp_key] > max_per_file:
+            truncated = True
+            continue
+        if max_results > 0 and len(matches) >= max_results:
+            truncated = True
+            continue
+
+        b_ctx: List[Dict[str, Any]] = []
+        if before > 0 and flines:
+            for ln in range(max(1, line_no - before), line_no):
+                b_ctx.append({"line": ln, "text": _clip_line(flines[ln - 1], max_line_len)})
+        a_ctx: List[Dict[str, Any]] = []
+        if after > 0 and flines:
+            for ln in range(line_no + 1, min(len(flines), line_no + after) + 1):
+                a_ctx.append({"line": ln, "text": _clip_line(flines[ln - 1], max_line_len)})
+
+        sym = detect_enclosing_symbol(flines, line_no, fp.suffix) if (detect_symbols and flines) else None
+        matches.append({
+            "path": fp,
+            "line": line_no,
+            "col": col_no,
+            "symbol": sym,
+            "text": _clip_line(raw_line, max_line_len),
+            "spans": [(s_idx, e_idx)] if e_idx > s_idx else [],
+            "before": b_ctx,
+            "after": a_ctx,
+        })
+
+    return {
+        "engine": "ast-grep",
+        "matches": matches,
+        "file_counts": file_counts,
+        "total_matches": total_matches,
+        "total_files": len(file_counts),
+        "truncated": truncated,
+        "skipped_errors": 0,
+    }
+
+
+def plan_ast_content_changes(
+    ast_bin: str,
+    old_pattern: str,
+    new_rewrite: str,
+    targets: Sequence[Path],
+    lang: Optional[str],
+    line_range: Optional[Tuple[int, int]],
+    cwd: Path,
+    force_abs: bool,
+) -> Tuple[List[Dict[str, Any]], int, int]:
+    """Plan atomic AST rewrites purely in-memory using ast-grep --json=stream byte offsets."""
+    raw_matches = _run_ast_grep_json(
+        ast_bin,
+        pattern=old_pattern,
+        targets=targets,
+        rewrite=new_rewrite,
+        lang=lang,
+    )
+    by_file: Dict[Path, List[Dict[str, Any]]] = {}
+    for obj in raw_matches:
+        fp = Path(obj["file"]).resolve()
+        by_file.setdefault(fp, []).append(obj)
+
+    file_plans: List[Dict[str, Any]] = []
+    total_hits = 0
+    skipped_nonutf8 = 0
+
+    for fp in sorted(by_file.keys(), key=str):
+        if fp.is_symlink() or not fp.is_file():
+            continue
+        if check_write_path_safety(fp, allow_broad=True) is not None:
+            continue
+        read_res = read_text_strict(fp)
+        if read_res is None:
+            skipped_nonutf8 += 1
+            continue
+        text_lf, newline, has_bom = read_res
+        before_bytes = fp.read_bytes()
+
+        # Collect valid non-overlapping byte edits
+        raw_edits: List[Tuple[int, int, bytes, int]] = []
+        for obj in by_file[fp]:
+            rng = obj.get("range") or {}
+            st_pos = rng.get("start") or {}
+            line_no = int(st_pos.get("line", 0)) + 1
+            if line_range and not (line_range[0] <= line_no <= line_range[1]):
+                continue
+            bo = rng.get("byteOffset") or {}
+            b_start = bo.get("start")
+            b_end = bo.get("end")
+            repl_str = obj.get("replacement")
+            if not isinstance(b_start, int) or not isinstance(b_end, int) or repl_str is None:
+                continue
+            if b_start < 0 or b_end > len(before_bytes) or b_start > b_end:
+                continue
+            repl_norm = str(repl_str)
+            if newline == "\r\n" and "\n" in repl_norm and "\r\n" not in repl_norm:
+                repl_norm = repl_norm.replace("\n", "\r\n")
+            raw_edits.append((b_start, b_end, repl_norm.encode("utf-8"), line_no))
+
+        if not raw_edits:
+            continue
+
+        # Select maximal non-overlapping byte spans
+        raw_edits.sort(key=lambda e: (e[0], -(e[1] - e[0])))
+        chosen: List[Tuple[int, int, bytes, int]] = []
+        last_end = -1
+        for ed in raw_edits:
+            if ed[0] >= last_end:
+                chosen.append(ed)
+                last_end = ed[1]
+
+        buf = bytearray(before_bytes)
+        changed_lines: Set[int] = set()
+        for b_start, b_end, repl_bytes, line_no in reversed(chosen):
+            buf[b_start:b_end] = repl_bytes
+            changed_lines.add(line_no)
+        after_bytes = bytes(buf)
+        if after_bytes == before_bytes:
+            continue
+
+        after_raw = after_bytes[3:] if has_bom and after_bytes.startswith(b"\xef\xbb\xbf") else after_bytes
+        after_text_lf = after_raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        mode = stat.S_IMODE(fp.stat().st_mode)
+        hits = len(chosen)
+        total_hits += hits
+        file_plans.append({
+            "path": fp,
+            "display": display_path(fp, cwd, force_abs=force_abs),
+            "hits": hits,
+            "comment_hits": 0,
+            "before_text": text_lf,
+            "after_text": after_text_lf,
+            "before_bytes": before_bytes,
+            "after_bytes": after_bytes,
+            "before_sha256": sha256_bytes(before_bytes),
+            "after_sha256": sha256_bytes(after_bytes),
+            "mode": mode,
+            "changed_lines": sorted(changed_lines),
+        })
+
+    return file_plans, total_hits, skipped_nonutf8
 
 
 # ---------------------------------------------------------------------------
@@ -2180,6 +2565,7 @@ def cmd_files(args: argparse.Namespace) -> int:
             pattern_regex=pat_re,
             ignore_case_name=not args.case_sensitive,
             use_rg=not args.no_rg,
+            use_fd=not args.no_fd,
             spotlight=args.spotlight,
             spotlight_pattern=spotlight_pat,
             max_results=max_res,
@@ -2306,32 +2692,66 @@ def cmd_find(args: argparse.Namespace) -> int:
     default_line_len = 200 if args.compact else 300
     max_line_len = default_line_len if args.max_line_len is None else args.max_line_len
 
-    res = search_content(
-        query=args.query,
-        roots=roots,
-        explicit_files=explicit_files,
-        regex=args.regex,
-        word=args.word,
-        ignore_case=args.ignore_case,
-        smart_case=args.smart_case,
-        before=before,
-        after=after,
-        name_globs=name_globs,
-        excludes=excludes,
-        exts=exts,
-        hidden=args.hidden or args.all,
-        no_ignore=args.no_ignore or args.all,
-        max_depth=args.max_depth,
-        max_size=max_sz,
-        modified_secs=mod_secs,
-        line_range=line_range,
-        skip_comments=args.skip_comments,
-        detect_symbols=not args.no_symbol,
-        max_results=0 if (args.summary or args.files_only) else max_res,
-        max_per_file=args.max_per_file,
-        max_line_len=max_line_len,
-        use_rg=not args.no_rg,
-    )
+    if args.ast:
+        ast_bin = which_ast_grep()
+        if not ast_bin:
+            return _emit_error(
+                "--ast requires `ast-grep` (not found on PATH). Install via `brew install ast-grep`.",
+                args.json, st,
+            )
+        if args.regex:
+            return _emit_error("--ast cannot be combined with --regex (use ast-grep metavariables like $A).", args.json, st)
+        res = search_content_ast(
+            ast_bin=ast_bin,
+            query=args.query,
+            roots=roots,
+            explicit_files=explicit_files,
+            lang=args.lang,
+            before=before,
+            after=after,
+            name_globs=name_globs,
+            excludes=excludes,
+            exts=exts,
+            hidden=args.hidden or args.all,
+            no_ignore=args.no_ignore or args.all,
+            max_depth=args.max_depth,
+            max_size=max_sz,
+            modified_secs=mod_secs,
+            line_range=line_range,
+            detect_symbols=not args.no_symbol,
+            max_results=0 if (args.summary or args.files_only) else max_res,
+            max_per_file=args.max_per_file,
+            max_line_len=max_line_len,
+            use_rg=not args.no_rg,
+            use_fd=not args.no_fd,
+        )
+    else:
+        res = search_content(
+            query=args.query,
+            roots=roots,
+            explicit_files=explicit_files,
+            regex=args.regex,
+            word=args.word,
+            ignore_case=args.ignore_case,
+            smart_case=args.smart_case,
+            before=before,
+            after=after,
+            name_globs=name_globs,
+            excludes=excludes,
+            exts=exts,
+            hidden=args.hidden or args.all,
+            no_ignore=args.no_ignore or args.all,
+            max_depth=args.max_depth,
+            max_size=max_sz,
+            modified_secs=mod_secs,
+            line_range=line_range,
+            skip_comments=args.skip_comments,
+            detect_symbols=not args.no_symbol,
+            max_results=0 if (args.summary or args.files_only) else max_res,
+            max_per_file=args.max_per_file,
+            max_line_len=max_line_len,
+            use_rg=not args.no_rg,
+        )
 
     matches_out = [
         {
@@ -2396,7 +2816,12 @@ def cmd_find(args: argparse.Namespace) -> int:
 
     # Rich terminal card view
     print(card_top("rgx find", f"{res['total_matches']} hits · {res['total_files']} files · {res['engine']}", st))
-    print(card_row("Query", f"{args.query!r} ({'regex' if args.regex else 'literal'}{', word' if args.word else ''})", st))
+    q_mode = "ast-grep" if args.ast else ("regex" if args.regex else "literal")
+    if not args.ast and args.word:
+        q_mode += ", word"
+    if args.ast and args.lang:
+        q_mode += f", lang={args.lang}"
+    print(card_row("Query", f"{args.query!r} ({q_mode})", st))
     if args.package:
         print(card_row("Package", args.package + (" (+importers)" if args.with_importers else ""), st))
     if args.module:
@@ -2497,15 +2922,44 @@ def cmd_replace(args: argparse.Namespace, is_rename_cmd: bool = False) -> int:
         if block:
             return _emit_error(block, args.json, st)
 
-    # Build replacer
+    # Build replacer (or validate --ast mode)
     map_pairs = load_map_pairs(args.map or [], args.map_file)
-    pat, repl_fn, effective_pairs = make_replacer(
-        old=args.old, new=args.new,
-        regex=args.regex, word=args.word,
-        ignore_case=args.ignore_case,
-        preserve_case=args.preserve_case,
-        map_pairs=map_pairs,
-    )
+    ast_bin: Optional[str] = None
+    pat: Optional[re.Pattern] = None
+    repl_fn: Any = None
+    effective_pairs: Dict[str, str] = {}
+
+    if args.ast:
+        ast_bin = which_ast_grep()
+        if not ast_bin:
+            return _emit_error(
+                "--ast requires `ast-grep` (not found on PATH). Install via `brew install ast-grep`.",
+                args.json, st,
+            )
+        if map_pairs or args.preserve_case or args.regex:
+            return _emit_error(
+                "--ast cannot be combined with --regex, --preserve-case, or --map/--map-file.",
+                args.json, st,
+            )
+        if not args.old or args.new is None:
+            return _emit_error("--ast requires both OLD pattern and NEW rewrite.", args.json, st)
+        effective_pairs = {args.old: args.new}
+        if with_paths and "$" not in args.old and "$" not in args.new:
+            pat, repl_fn, _ = make_replacer(
+                old=args.old, new=args.new,
+                regex=False, word=args.word,
+                ignore_case=args.ignore_case,
+                preserve_case=False,
+                map_pairs={},
+            )
+    else:
+        pat, repl_fn, effective_pairs = make_replacer(
+            old=args.old, new=args.new,
+            regex=args.regex, word=args.word,
+            ignore_case=args.ignore_case,
+            preserve_case=args.preserve_case,
+            map_pairs=map_pairs,
+        )
 
     # Gather candidate files for content replacement
     file_plans: List[Dict[str, Any]] = []
@@ -2513,7 +2967,33 @@ def cmd_replace(args: argparse.Namespace, is_rename_cmd: bool = False) -> int:
     total_comment_hits = 0
     skipped_binary_or_nonutf8 = 0
 
-    if do_content:
+    if do_content and args.ast and ast_bin is not None:
+        ast_targets = _resolve_ast_targets(
+            roots=roots,
+            explicit_files=explicit_files,
+            name_globs=name_globs,
+            excludes=excludes,
+            exts=exts,
+            hidden=args.hidden or args.all,
+            no_ignore=args.no_ignore or args.all,
+            max_depth=args.max_depth,
+            max_size=None,
+            modified_secs=None,
+            use_rg=not args.no_rg,
+            use_fd=not args.no_fd,
+        )
+        file_plans, total_hits, skipped_binary_or_nonutf8 = plan_ast_content_changes(
+            ast_bin=ast_bin,
+            old_pattern=args.old,
+            new_rewrite=args.new,
+            targets=ast_targets,
+            lang=args.lang,
+            line_range=line_range,
+            cwd=cwd,
+            force_abs=force_abs,
+        )
+    elif do_content:
+        assert pat is not None
         rg_bin = which_rg(no_rg=args.no_rg)
         candidates: List[Path] = []
         if explicit_files is not None:
@@ -2614,7 +3094,7 @@ def cmd_replace(args: argparse.Namespace, is_rename_cmd: bool = False) -> int:
     # Plan path renames if enabled
     path_renames: List[Dict[str, Any]] = []
     collisions: List[str] = []
-    if with_paths:
+    if with_paths and pat is not None and repl_fn is not None:
         path_renames, collisions = plan_path_renames(
             roots=roots, pat=pat, repl_fn=repl_fn,
             name_globs=name_globs, excludes=excludes, exts=exts,
@@ -2754,6 +3234,7 @@ def cmd_replace(args: argparse.Namespace, is_rename_cmd: bool = False) -> int:
     if args.json:
         print(json.dumps({
             "command": "rename" if is_rename_cmd else "replace",
+            "engine": "ast-grep" if args.ast else "regex",
             "applied": bool(args.apply),
             "dry_run": not args.apply,
             "tx_id": tx_id,
@@ -2786,6 +3267,9 @@ def cmd_replace(args: argparse.Namespace, is_rename_cmd: bool = False) -> int:
     mode_badge = st.green("APPLIED") if args.apply else st.yellow("DRY-RUN (0 bytes modified)")
     cmd_title = "rgx " + ("rename" if is_rename_cmd else "replace")
     print(card_top(cmd_title, mode_badge, st))
+    if args.ast:
+        ast_lbl = "ast-grep" + (f" (lang={args.lang})" if args.lang else "")
+        print(card_row("Engine", st.cyan(ast_lbl), st))
     if args.preserve_case or map_pairs:
         sample = ", ".join(f"{k}→{v}" for k, v in list(effective_pairs.items())[:5])
         if len(effective_pairs) > 5:
@@ -2896,6 +3380,39 @@ def cmd_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    st = make_style(args.color)
+    rg_bin = which_rg(no_rg=False)
+    fd_bin = which_fd(no_fd=False)
+    ast_bin = which_ast_grep()
+    fzf_bin = shutil.which("fzf")
+    mdfind_bin = shutil.which("mdfind") if platform.system() == "Darwin" else None
+    clip_bin = shutil.which("pbcopy") or shutil.which("wl-copy") or shutil.which("xclip")
+
+    engines = {
+        "rg": {"installed": bool(rg_bin), "path": rg_bin, "role": "Fast content search & file listing", "install": "brew install ripgrep"},
+        "fd": {"installed": bool(fd_bin), "path": fd_bin, "role": "Ultra-fast file/dir discovery (rgx files)", "install": "brew install fd"},
+        "ast-grep": {"installed": bool(ast_bin), "path": ast_bin, "role": "Structural AST find/replace (--ast)", "install": "brew install ast-grep"},
+        "fzf": {"installed": bool(fzf_bin), "path": fzf_bin, "role": "Interactive fuzzy picker (--pick --fzf)", "install": "brew install fzf"},
+        "mdfind": {"installed": bool(mdfind_bin), "path": mdfind_bin, "role": "macOS Spotlight lookup (--spotlight)", "install": "macOS built-in"},
+        "clipboard": {"installed": bool(clip_bin), "path": clip_bin, "role": "Clipboard copy (--copy)", "install": "pbcopy / wl-copy / xclip"},
+    }
+    ready = sum(1 for v in engines.values() if v["installed"])
+    if args.json:
+        print(json.dumps({"command": "doctor", "version": __version__, "ready": ready, "total": len(engines), "engines": engines}, indent=2))
+        return 0
+    badge = st.green(f"{ready}/{len(engines)} engines ready") if ready >= 3 else st.yellow(f"{ready}/{len(engines)} engines ready")
+    print(card_top(f"rgx doctor (v{__version__})", badge, st))
+    for name, info in engines.items():
+        if info["installed"]:
+            val = f"{st.green('✓')} {st.white(str(info['path']))}  {st.dim('· ' + info['role'])}"
+        else:
+            val = f"{st.yellow('○')} {st.dim('missing')}  {st.dim('· ' + info['role'])}  ({info['install']})"
+        print(card_row(name, val, st, 10))
+    print(card_end("All core commands also run with pure Python 3.9+ stdlib fallback.", st))
+    return 0
+
+
 def _emit_error(message: str, as_json: bool, st: Style) -> int:
     if as_json:
         print(json.dumps({"error": message}, indent=2, ensure_ascii=False))
@@ -2936,7 +3453,8 @@ def add_common_output_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--compact", action="store_true", help="Ultra-compact token-efficient output for AI agents/pipes")
     p.add_argument("--json", action="store_true", help="Structured JSON output")
     p.add_argument("--abs", action="store_true", help="Always print absolute paths")
-    p.add_argument("--no-rg", action="store_true", help="Force pure-Python stdlib engine (bypass ripgrep)")
+    p.add_argument("--no-rg", action="store_true", help="Force pure-Python stdlib engine (bypass ripgrep and fd)")
+    p.add_argument("--no-fd", action="store_true", help="Skip fd fast file backend (use rg or Python)")
     color_grp = p.add_mutually_exclusive_group()
     color_grp.add_argument("--color", dest="color", action="store_const", const="always", default="auto",
                            help="Force ANSI color output")
@@ -2984,6 +3502,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_find = sub.add_parser("find", aliases=["grep", "search"], help="Search content inside files with exact location & context")
     p_find.add_argument("query", help="Literal string (default) or regex (--regex)")
     p_find.add_argument("--regex", "-E", action="store_true", help="Interpret query as a regular expression")
+    p_find.add_argument("--ast", action="store_true", help="Structural AST pattern search via ast-grep (ignores strings/comments)")
+    p_find.add_argument("--lang", metavar="LANG", help="Optional ast-grep language override with --ast (e.g. kotlin, swift, py, ts, rs, go)")
     p_find.add_argument("--word", "-w", action="store_true", help="Match whole words / identifiers only")
     p_find.add_argument("--ignore-case", "-i", action="store_true", help="Case-insensitive search")
     p_find.add_argument("--smart-case", "-S", action="store_true", help="Case-insensitive unless query has uppercase")
@@ -3015,6 +3535,8 @@ def build_parser() -> argparse.ArgumentParser:
         p_rep.add_argument("old", nargs="?", default=None, help="Source literal or regex (optional with --map/--map-file)")
         p_rep.add_argument("new", nargs="?", default=None, help="Replacement string (optional with --map/--map-file)")
         p_rep.add_argument("--regex", "-E", action="store_true", help="Interpret OLD as regex (supports \\1 backreferences)")
+        p_rep.add_argument("--ast", action="store_true", help="Structural AST rewrite via ast-grep (keeps all 6 rgx safety layers + atomic undo)")
+        p_rep.add_argument("--lang", metavar="LANG", help="Optional ast-grep language override with --ast (e.g. kotlin, swift, py, ts, rs, go)")
         p_rep.add_argument("--word", "-w", action="store_true", help="Match whole identifier boundaries only")
         p_rep.add_argument("--ignore-case", action="store_true", help="Case-insensitive matching")
         p_rep.add_argument("--preserve-case", action="store_true",
@@ -3058,6 +3580,13 @@ def build_parser() -> argparse.ArgumentParser:
     hc.add_argument("--color", dest="color", action="store_const", const="always", default="auto")
     hc.add_argument("--no-color", dest="color", action="store_const", const="never")
 
+    # doctor
+    p_doc = sub.add_parser("doctor", help="Check installed companion engines (rg, fd, ast-grep, fzf, Spotlight)")
+    p_doc.add_argument("--json", action="store_true", help="Structured JSON output")
+    dc = p_doc.add_mutually_exclusive_group()
+    dc.add_argument("--color", dest="color", action="store_const", const="always", default="auto")
+    dc.add_argument("--no-color", dest="color", action="store_const", const="never")
+
     return parser
 
 
@@ -3081,6 +3610,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return cmd_undo(args)
         if cmd == "history":
             return cmd_history(args)
+        if cmd == "doctor":
+            return cmd_doctor(args)
         return _emit_error(f"Unknown subcommand: {cmd}", getattr(args, "json", False), st)
     except ValueError as exc:
         return _emit_error(str(exc), getattr(args, "json", False), st)

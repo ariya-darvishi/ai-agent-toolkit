@@ -17,6 +17,7 @@ Designed to work in **both** modes:
 | **Python 3.9+** | **Required** | Uses Python's standard library only — zero `pip` packages. (`./install.sh --only rgx` works on stock macOS Python 3.9+.) |
 | **`ripgrep` (`rg`)** | **Recommended** | Fast primary search engine (`brew install ripgrep` on macOS · `sudo apt install ripgrep` on Ubuntu). If absent, `rgx` automatically falls back to pure-Python stdlib. |
 | **`git`** | Optional | Enables dirty-working-tree warnings and `--require-clean-git`. |
+| **`fd` & `ast-grep`** | Optional (Recommended) | `fd` accelerates disk-wide `rgx files` 5–10× (`brew install fd`); `ast-grep` enables structural AST `--ast` search & rewrite that ignores comments/strings while keeping all 6 `rgx` safety gates + atomic `undo` (`brew install ast-grep`). Check status with `rgx doctor`. |
 | **`fzf` / `pbcopy` / `wl-copy` / `xclip`** | Optional | Enables `--pick --fzf` fuzzy picker and `--copy` clipboard support. macOS `--spotlight` uses built-in `mdfind` (no install needed). |
 
 ### 1. Plain Terminal Without Any AI Agent (0 Tokens)
@@ -132,14 +133,15 @@ rgx undo
 
 | Subcommand | Aliases | Key Switches |
 | --- | --- | --- |
-| `rgx files [PATTERN]` | `ls`, `locate` | `--in PATH...`, `--home`, `--system`, `--spotlight`, `--package`, `--module`, `--ext`, `--type`, `--name`, `--glob`, `--exclude`, `--dirs-only`, `--include-dirs`, `--min-size`, `--max-size`, `--modified 7d`, `--sort path\|modified\|size`, `--max-depth`, `--max-results`, `--summary`, `--compact`, `--json`, `--pick`, `--fzf`, `--open`, `--copy`, `--no-rg` |
-| `rgx find QUERY` | `grep`, `search` | `--regex`, `-w/--word`, `-i/--ignore-case`, `-S/--smart-case`, `-C/-B/-A N`, `--lines START:END`, `--skip-comments`, `--no-symbol`, `-l/--files-only`, `--summary`, `--compact`, `--json`, `--max-results`, `--max-per-file`, `--max-line-len`, `--in`, `--home`, `--system`, `--package`, `--with-importers`, `--exact-package`, `--module`, `--name`, `--glob`, `--exclude`, `--ext`, `--type`, `--pick`, `--open`, `--copy`, `--no-rg` |
-| `rgx replace OLD NEW` | — | Dry-run by default; `--apply`, `-i/--interactive`, `--word`, `--regex`, `--ignore-case`, `--preserve-case`, `--map OLD=NEW`, `--map-file FILE`, `--lines START:END`, `--skip-comments`, `--with-paths`, `--paths-only`, `--include-dirs`, `--max-files N`, `--max-matches N`, `--allow-broad`, `--require-clean-git`, plus all scope/output flags |
-| `rgx rename OLD NEW` | — | Same engine as `replace`, with `--with-paths` enabled by default (pass `--content-only` or `--paths-only` to narrow) |
+| `rgx files [PATTERN]` | `ls`, `locate` | `--in PATH...`, `--home`, `--system`, `--spotlight`, `--package`, `--module`, `--ext`, `--type`, `--name`, `--glob`, `--exclude`, `--dirs-only`, `--include-dirs`, `--min-size`, `--max-size`, `--modified 7d`, `--sort path\|modified\|size`, `--max-depth`, `--max-results`, `--summary`, `--compact`, `--json`, `--pick`, `--fzf`, `--open`, `--copy`, `--no-fd`, `--no-rg` |
+| `rgx find QUERY` | `grep`, `search` | `--ast`, `--lang LANG`, `--regex`, `-w/--word`, `-i/--ignore-case`, `-S/--smart-case`, `-C/-B/-A N`, `--lines START:END`, `--skip-comments`, `--no-symbol`, `-l/--files-only`, `--summary`, `--compact`, `--json`, `--max-results`, `--max-per-file`, `--max-line-len`, `--in`, `--home`, `--system`, `--package`, `--with-importers`, `--exact-package`, `--module`, `--name`, `--glob`, `--exclude`, `--ext`, `--type`, `--pick`, `--open`, `--copy`, `--no-fd`, `--no-rg` |
+| `rgx replace OLD NEW` | — | Dry-run by default; `--apply`, `-i/--interactive`, `--ast`, `--lang LANG`, `--word`, `--regex`, `--ignore-case`, `--preserve-case`, `--map OLD=NEW`, `--map-file FILE`, `--lines START:END`, `--skip-comments`, `--with-paths`, `--paths-only`, `--include-dirs`, `--max-files N`, `--max-matches N`, `--allow-broad`, `--require-clean-git`, plus all scope/output flags |
+| `rgx rename OLD NEW` | — | Same engine as `replace`, with `--with-paths` enabled by default (pass `--content-only` or `--paths-only` to narrow; combines cleanly with `--ast` for plain symbols) |
 | `rgx undo [TX_ID]` | — | `--dry-run`, `--force`, `--json`, `--color`/`--no-color` |
 | `rgx history` | — | `--limit N`, `--json`, `--color`/`--no-color` |
+| `rgx doctor` | — | Check available companion engines (`rg`, `fd`, `ast-grep`, `fzf`, Spotlight, clipboard); supports `--json` |
 
-Global flags: `-V`/`--version`, `-h`/`--help`, `--color`/`--no-color` (respects `NO_COLOR`), `RGX_STATE_DIR` (custom undo state dir), `RGX_UNDO_KEEP` (max saved transactions, default `30`), `RGX_NO_RG=1` (force stdlib fallback).
+Global flags: `-V`/`--version`, `-h`/`--help`, `--color`/`--no-color` (respects `NO_COLOR`), `RGX_STATE_DIR` (custom undo state dir), `RGX_UNDO_KEEP` (max saved transactions, default `30`), `RGX_NO_RG=1` (force stdlib fallback), `RGX_NO_FD=1` (skip `fd` backend).
 
 ---
 

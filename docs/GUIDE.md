@@ -94,7 +94,7 @@ Each module keeps its own full reference, CLI switches, environment variables, s
 | Module | Dedicated Manual | What Lives Inside |
 | --- | --- | --- |
 | **`rgx`** | [`tools/rgx/README.md`](../tools/rgx/README.md) | `rg`-backed file/content search anywhere on disk, 6-ecosystem `--package`/`--module` scoping, `--preserve-case`, `--map`, `--with-paths`, 6-layer safety gates & SHA-256 verified `undo` |
-| **`file-outline`** | [`tools/file-outline/README.md`](../tools/file-outline/README.md) | Outline-first + slice commands, supported extensions, switches & Kotlin demo |
+| **`file-outline`** | [`tools/file-outline/README.md`](../tools/file-outline/README.md) | Outline-first + slice across 40+ languages (Universal Ctags JSON + built-in regex fallback), `--doctor`, `--json` & Kotlin demo |
 | **`session-monitor`** | [`tools/session-monitor/README.md`](../tools/session-monitor/README.md) | 5-client transcript paths, token/cache/MCP spike audits, pricing JSON & switches |
 | **`step-budget-hook.py`** | [`tools/step-budget/README.md`](../tools/step-budget/README.md) | 3-tier escalation ladder, 300K/1M context presets, client hook configs, `--doctor` & resets |
 | **`session-handoff`** | [`tools/session-handoff/README.md`](../tools/session-handoff/README.md) | `.gitignore` setup, `--pick --emergency` zero-token quota recovery, multi-repo & patch options |
@@ -123,7 +123,7 @@ All six skills pair compact `SKILL.md` instructions with local zero-token CLI he
 
 ## 4. End-to-End Daily Engineering Lifecycle
 
-1. **Discover & refactor narrowly:** Use [`rgx`](../tools/rgx/README.md) (`rgx files`, `rgx find --summary/--compact`, dry-run `rgx rename --preserve-case` + `rgx undo`) and [`file-outline`](../tools/file-outline/README.md) + line slices for known targets; use `graphify query` for unfamiliar cross-module flows.
+1. **Discover & refactor narrowly:** Use [`rgx`](../tools/rgx/README.md) (`rgx files`, `rgx find --summary/--compact`, optional `--ast` structural search/rewrite via `ast-grep`, dry-run `rgx rename --preserve-case` + `rgx undo`) and [`file-outline`](../tools/file-outline/README.md) (40+ languages with Universal Ctags) + line slices for known targets; use `graphify query` for unfamiliar cross-module flows.
 2. **Plan anything >5 files:** Run `phased-plan init` (using `--phase-repos` for multi-repo work so **1 phase = 1 repo**, with short role suffixes like `phase-01-backend.md` by default or `--phase-naming full|none`), invoke the `phased-planning` skill to freeze contracts + `Entry Anchors` + `Follow Pattern`, validate `phased-plan check` (`STRUCTURE OK`), and execute **one phase per fresh session** via `phased-plan next --copy`.
 3. **Keep terminal noise small:** Filter everyday Git/test output with [`RTK`](../integrations/rtk/README.md); sanitize and index huge build logs via [`Context Mode MCP`](../integrations/context-mode/README.md).
 4. **Watch context health:** Rely on [`step-budget-hook.py`](../tools/step-budget/README.md) 3-tier alerts or run [`session-monitor`](../tools/session-monitor/README.md) on demand:

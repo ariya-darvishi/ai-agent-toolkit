@@ -13,15 +13,25 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
-| **AI Agent Toolkit (Suite)** | `1.2.0` | `v1.2.0` | `./install.sh --help` |
-| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
+| **AI Agent Toolkit (Suite)** | `1.3.0` | `v1.3.0` | `./install.sh --help` |
+| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.3.0` | `code-review/v1.3.0` | `code-review-prep --version` |
 | [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.3.1` | `mobile-app-review/v1.3.1` | `mobile-review-prep --version` |
-| [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
-| [`phased-plan`](tools/phased-plan/README.md) | `1.1.0` | `phased-plan/v1.1.0` | `phased-plan --version` |
-| [`rgx`](tools/rgx/README.md) | `1.0.0` | `rgx/v1.0.0` | `rgx --version` |
+| [`file-outline`](tools/file-outline/README.md) | `1.1.0` | `file-outline/v1.1.0` | `file-outline --version` |
+| [`phased-plan`](tools/phased-plan/README.md) | `1.2.0` | `phased-plan/v1.2.0` | `phased-plan --version` |
+| [`rgx`](tools/rgx/README.md) | `1.1.0` | `rgx/v1.1.0` | `rgx --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.1.0` | `session-monitor/v1.1.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.1.0` | `step-budget/v1.1.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[v1.3.0]` — 2026-12-30 (Suite Release)
+
+Umbrella release adding optional high-precision OSS engine integrations (zero pip deps, fail-open, offline by default) across four core CLIs:
+- **`file-outline/v1.1.0`:** Optional **Universal Ctags** JSON backend (`--engine auto|ctags|regex`, `--doctor`, `--json`) unlocking exact spans across 40+ languages (Python, Go, Java, C#, C/C++, SQL, etc., with `--map-TypeScript=+.tsx` and automatic BSD `/usr/bin/ctags` rejection), plus native built-in regex support for `.swift`, `.go`, and `.kts`.
+- **`rgx/v1.1.0`:** Optional **`fd`** fast file-discovery backend (`--no-fd` escape hatch), optional **`ast-grep`** structural AST search & rewrite (`--ast`, `--lang`) preserving comments/strings while keeping all 6 `rgx` safety layers + SHA-256 atomic `undo`, and `rgx doctor`.
+- **`code-review/v1.3.0`:** Added offline `--doctor` and strictly opt-in diff-scoped `--run-tools` (`gitleaks`, `semgrep --metrics=off`, `trivy`, `--semgrep-config`, `--offline`) staging only in-scope non-symlink files into a disposable temp dir and deduplicating SARIF findings.
+- **`phased-plan/v1.2.0`:** Added compact delta-decisions ledger (`phased-plan decide` / `phased-plan decisions` -> `decisions.md`, validated by `check` <= 40 lines, surfaced in `status` and `next` fresh-session prompts).
 
 ---
 

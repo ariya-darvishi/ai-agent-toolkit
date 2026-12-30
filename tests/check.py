@@ -41,9 +41,26 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
         assert "Already exists" in run("sh","install.sh","--only","skills","--clients",agent)
     assert "L2-L4 | fun two()" in run("sh","tools/file-outline/examples/smoke.sh")
     assert "L1 | fun one()" in run(loc/"file-outline","tools/file-outline/examples/Tiny.kt")
-    assert run(loc/"rgx","--version").strip()=="rgx 1.0.0"
+    assert run(loc/"file-outline","--version").strip()=="file-outline 1.1.0"
+    fo_doc=json.loads(run(loc/"file-outline","--doctor","--json"))
+    assert fo_doc["ctags_extensions_count"]>=35
+    fo_re=json.loads(run(loc/"file-outline","tools/file-outline/examples/Tiny.kt","--engine","regex","--json"))
+    assert fo_re["engine"]=="regex" and len(fo_re["symbols"])==2
+    if fo_doc["universal_ctags"]:
+        fo_tmp=home/"outline-poly"
+        fo_tmp.mkdir()
+        (fo_tmp/"Sample.swift").write_text("struct BillingClient {\n  func charge(amount: Int) -> Int {\n    return amount\n  }\n}\n")
+        (fo_tmp/"sample.py").write_text("class RefundEngine:\n    def execute(self, x):\n        return x + 1\n")
+        (fo_tmp/"sample.go").write_text("package billing\ntype Client struct{}\nfunc (c *Client) Charge() int {\n\treturn 1\n}\n")
+        sw_j=json.loads(run(loc/"file-outline",fo_tmp/"Sample.swift","--json"))
+        py_j=json.loads(run(loc/"file-outline",fo_tmp/"sample.py","--json"))
+        go_j=json.loads(run(loc/"file-outline",fo_tmp/"sample.go","--json"))
+        assert any("BillingClient" in s["signature"] for s in sw_j["symbols"]) and any("charge" in s["signature"] for s in sw_j["symbols"])
+        assert py_j["engine"]=="universal-ctags" and py_j["exact_spans"] is True and any("execute" in s["signature"] for s in py_j["symbols"])
+        assert go_j["engine"]=="universal-ctags" and any("Charge" in s["signature"] for s in go_j["symbols"])
+    assert run(loc/"rgx","--version").strip()=="rgx 1.1.0"
     assert "BillingService.kt" in run("sh","tools/rgx/examples/smoke.sh")
-    print("OK  isolated installation, skills, generated hook commands, Kotlin outline and rgx")
+    print("OK  isolated installation, skills, generated hook commands, file-outline v1.1.0 and rgx v1.1.0")
     demo=ROOT/'tests/fixtures/rollout-demo.jsonl'
     price=ROOT/'tools/session-monitor/pricing.example.json'
     rows=[json.loads(line) for line in demo.read_text().splitlines()]
@@ -217,7 +234,16 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     plan("done","billing-v2","2","1","--undo")
     assert "phase-01-backend.md  [" in plan("status","billing-v2","--no-color")
     # 1-phase-1-repo enforcement & optional --phase-naming (short default vs full project name vs none)
-    assert tool("phased-plan","--version").strip()=="phased-plan 1.1.0"
+    assert tool("phased-plan","--version").strip()=="phased-plan 1.2.0"
+    # Delta decisions ledger (`decide` / `decisions` + fresh-session prompt integration)
+    dec_res=json.loads(plan("decide",name,"Use idempotency key header","--phase","1","--rationale","Prevent duplicate refunds","--json"))
+    assert dec_res["total_decisions"]==1 and (folder/"decisions.md").is_file()
+    dec_list=json.loads(plan("decisions",name,"--json"))
+    assert dec_list[0]["count"]==1 and "idempotency key" in dec_list[0]["decisions"][0]
+    assert "decisions.md" in plan("next",name,"--raw")
+    assert json.loads(plan("status",name,"--json"))[0]["decisions_count"]==1
+    assert "STRUCTURE OK" in plan("check",name)
+    (folder/"decisions.md").unlink()
     plan("init","multi-bad","--repo","acme-backend + acme-web",fail=True)
     plan("init","multi-both","--repo","acme-backend","--phase-repos","acme-backend,acme-web",fail=True)
     plan("init","multi-mismatch","--phases","3","--phase-repos","acme-backend,acme-web",fail=True)
@@ -288,9 +314,11 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     write(sessions/("rollout-copy-"+sid+".jsonl"),[metadata(project)])
     handoff("--sid",sid,"--dry-run",fail=True)
     print("OK  Git paths, session identity, workspace match, exclusions, private handoff and explicit sync")
-    # Code Review Prep v1.2.0: --version, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
+    # Code Review Prep v1.3.0: --version, --doctor, opt-in --run-tools, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
     cr_script=ROOT/"tools/code-review/scripts/review-prep.py"
-    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.2.0"
+    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.3.0"
+    cr_doc=json.loads(run(PY,cr_script,"--doctor","--json"))
+    assert cr_doc["totalRunners"]==3 and len(cr_doc["tools"])>=7
     cr_repo=home/"cr-demo"
     (cr_repo/"src").mkdir(parents=True)
     (cr_repo/"src/refunds.ts").write_text("export async function post(req: any) { return req.body; }\n")
@@ -379,7 +407,13 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     )
     cs_diff=json.loads(run(PY,cr_script,"--dir",cs_repo,"--unstaged","--json"))
     assert any(h["scan"]=="removed_guard" and "Authorize" in h["snippet"] for h in cs_diff["prescanHits"])
-    print("OK  code-review-prep v1.2.0 (--version, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
+    # Opt-in --run-tools fail-open unknown tool + live gitleaks smoke if installed
+    bad_rt=json.loads(run(PY,cr_script,"--dir",cr_repo,"--files","--paths","src/refunds.ts","--run-tools","unknown-scanner","--json"))
+    assert any("Unsupported --run-tools" in w for w in bad_rt["externalAnalysis"]["warnings"])
+    if shutil.which("gitleaks"):
+        gl_res=json.loads(run(PY,cr_script,"--dir",cr_repo,"--files","--paths","src/refunds.ts","--run-tools","gitleaks","--offline","--json"))
+        assert "gitleaks" in gl_res["externalAnalysis"].get("executedTools",[])
+    print("OK  code-review-prep v1.3.0 (--version, --doctor, --run-tools, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
     print(run(PY,"tests/handoff.py").strip())
     print(run(PY,"tests/mobile_review.py").strip())
     print(run(PY,"tests/rgx.py").strip())

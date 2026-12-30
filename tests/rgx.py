@@ -52,7 +52,7 @@ def main() -> None:
             return json.loads(p.stdout)
 
         # 1. Version check
-        assert run("--version").stdout.strip() == "rgx 1.0.0"
+        assert run("--version").stdout.strip() == "rgx 1.1.0"
 
         # Build synthetic multi-ecosystem workspace inside disposable HOME
         ws = home / "workspace"
@@ -397,11 +397,56 @@ def main() -> None:
         dot_git_err = run_json("replace", "ref", "x", "--in", str(git_dir / ".git"), "--apply", fail=True)
         assert "VCS metadata" in dot_git_err["error"]
 
-        # 11. History check
+        # 11. History & doctor check
         hist = run_json("history", "--limit", "5")
         assert len(hist["transactions"]) >= 3
 
-        print("OK  rgx search, 6-ecosystem package/module scoping, preserve-case, map, safety gates & atomic undo")
+        doc = run_json("doctor")
+        assert doc["command"] == "doctor" and "ast-grep" in doc["engines"] and "fd" in doc["engines"]
+
+        # 12. Optional fd backend (--no-fd fallback parity) & ast-grep (--ast structural find/replace + atomic undo)
+        f_default = run_json("files", "*Config.kt", "--in", str(ws))
+        f_nofd = run_json("files", "*Config.kt", "--in", str(ws), "--no-fd")
+        assert {x["path"] for x in f_default["files"]} == {x["path"] for x in f_nofd["files"]}
+        if doc["engines"]["fd"]["installed"]:
+            assert f_default["engine"] == "fd"
+
+        if doc["engines"]["ast-grep"]["installed"]:
+            ast_dir = ws / "ast_demo"
+            ast_dir.mkdir()
+            ts_file = ast_dir / "calc.ts"
+            ts_orig = (
+                "// oldCall(ignoredInComment)\n"
+                "const note = 'oldCall(ignoredInString)';\n"
+                "const a = oldCall(x);\n"
+                "const b = oldCall(y + 1);\n"
+            )
+            ts_file.write_text(ts_orig, encoding="utf-8")
+
+            ast_find = run_json("find", "oldCall($ARG)", "--ast", "--in", str(ast_dir))
+            assert ast_find["engine"] == "ast-grep"
+            assert ast_find["total_matches"] == 2
+            assert all(m["line"] in (3, 4) for m in ast_find["matches"])
+
+            # Dry-run AST replace must not modify disk
+            ast_dry = run_json("replace", "oldCall($ARG)", "newCall($ARG, true)", "--ast", "--in", str(ast_dir))
+            assert ast_dry["dry_run"] is True and ast_dry["engine"] == "ast-grep" and ast_dry["total_replacements"] == 2
+            assert ts_file.read_text(encoding="utf-8") == ts_orig
+
+            # Apply AST replace -> comment & string MUST stay untouched, code rewritten
+            ast_app = run_json("replace", "oldCall($ARG)", "newCall($ARG, true)", "--ast", "--in", str(ast_dir), "--apply")
+            assert ast_app["applied"] is True and ast_app["tx_id"]
+            ts_after = ts_file.read_text(encoding="utf-8")
+            assert "// oldCall(ignoredInComment)" in ts_after
+            assert "'oldCall(ignoredInString)'" in ts_after
+            assert "newCall(x, true)" in ts_after and "newCall(y + 1, true)" in ts_after
+
+            # Atomic SHA-256 undo restores exact original bytes
+            ast_undo = run_json("undo", ast_app["tx_id"])
+            assert ast_undo["ok"] is True
+            assert ts_file.read_text(encoding="utf-8") == ts_orig
+
+        print("OK  rgx search, fd/ast-grep engines, 6-ecosystem package/module scoping, preserve-case, map, safety gates & atomic undo")
 
 
 if __name__ == "__main__":

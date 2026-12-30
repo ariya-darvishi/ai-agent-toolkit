@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local phased-plan helper. Uses the standard library and does not call a model."""
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 import argparse
 import tempfile
 from datetime import datetime
@@ -193,10 +193,11 @@ def parse_checklist(path):
 def parse_plan(plan_dir):
     plan_md = plan_dir / "plan.md"
     progress_md = plan_dir / "progress.md"
+    decisions_md = plan_dir / "decisions.md"
     todos_dir = plan_dir / "todos"
     todo_files = sorted(todos_dir.glob("phase-*.md")) if todos_dir.is_dir() else []
 
-    if any(p.is_symlink() for p in (plan_dir,plan_md,progress_md,todos_dir,*todo_files)):
+    if any(p.is_symlink() for p in (plan_dir,plan_md,progress_md,decisions_md,todos_dir,*todo_files)):
         sys.exit("Refusing symbolic plan paths")
     phases = []
     tot_done = 0
@@ -236,12 +237,25 @@ def parse_plan(plan_dir):
     elif plan_md.is_file():
         last_updated = plan_md.stat().st_mtime
 
+    decisions = []
+    decisions_lines = 0
+    if decisions_md.is_file():
+        d_txt = decisions_md.read_text(encoding="utf-8", errors="replace")
+        decisions_lines = len(d_txt.splitlines())
+        for ln in d_txt.splitlines():
+            m_dec = re.match(r"^\s*-\s+(.+)$", ln)
+            if m_dec:
+                decisions.append(m_dec.group(1).strip())
+
     active_phase = next((p for p in phases if p["todo"] > 0), None)
     return {
         "name": plan_dir.name,
         "dir": plan_dir,
         "plan_md": plan_md if plan_md.is_file() else None,
         "progress_md": progress_md if progress_md.is_file() else None,
+        "decisions_md": decisions_md if decisions_md.is_file() else None,
+        "decisions": decisions,
+        "decisions_lines": decisions_lines,
         "plan_lines": len(plan_md.read_text(encoding="utf-8", errors="replace").splitlines()) if plan_md.is_file() else 0,
         "progress_lines": len(progress_md.read_text(encoding="utf-8", errors="replace").splitlines()) if progress_md.is_file() else 0,
         "phases": phases,
@@ -465,6 +479,7 @@ def cmd_status(args, plans_root, st):
                 "name": p["name"], "dir": str(p["dir"]),
                 "done": p["done"], "todo": p["todo"], "total": p["total"],
                 "current_phase": p["current_phase_label"],
+                "decisions_count": len(p.get("decisions", ())),
                 "phases": [{**ph, "file": str(ph["file"])} for ph in p["phases"]],
             })
         print(json.dumps(out, indent=2, ensure_ascii=False))
@@ -490,9 +505,11 @@ def cmd_status(args, plans_root, st):
         col = "green" if pct >= 99.9 else ("cyan" if pct > 0 else "yellow")
         bar = render_bar(pct, 14, st, col)
         upd = datetime.fromtimestamp(p["last_updated"]).strftime("%Y-%m-%d %H:%M") if p["last_updated"] else "-"
+        dec_cnt = len(p.get("decisions", ()))
+        dec_bit = f"  {st.gray('·')}  {st.cyan(str(dec_cnt) + ' decision(s)')}" if dec_cnt else ""
         print(card_row(
             "Progress",
-            f"{bar} {getattr(st, col)(f'{pct:3.0f}%')}  {p['done']}/{p['total']} tasks  {st.gray('·')}  updated {upd}",
+            f"{bar} {getattr(st, col)(f'{pct:3.0f}%')}  {p['done']}/{p['total']} tasks  {st.gray('·')}  updated {upd}{dec_bit}",
             st,
         ))
         if p["phases"]:
@@ -548,9 +565,10 @@ def cmd_next(args, plans_root, st):
     prog_rel = f"{base_rel}/progress.md"
     todo_rel = f"{base_rel}/todos/{ap['name']}" if ap else f"{base_rel}/plan.md"
 
+    dec_hint = f" Also read `{base_rel}/decisions.md` ({len(p['decisions'])} locked delta decision(s)) instead of completed phase files." if p.get("decisions") else ""
     prompt = (
         f"Start the next phase in `{p['name']}`:\n"
-        f"1. Read `{prog_rel}` and `{todo_rel}` first. Check approval and unresolved prerequisites before editing.\n"
+        f"1. Read `{prog_rel}` and `{todo_rel}` first. Check approval and unresolved prerequisites before editing.{dec_hint}\n"
         f"2. Consult `{base_rel}/plan.md` for shared contracts and rollback requirements.\n"
         f"3. Limit edits strictly to Exact Files in `{todo_rel}`.\n"
         f"4. Run allowed targeted checks. Summarize failures and mark skipped checks as pending.\n"
@@ -633,7 +651,9 @@ def cmd_check(args, plans_root, st):
                 paths = re.findall(r"^-\s+.+",scope[1],re.M)
                 if not paths or len(paths)>20:
                     errors.append("Exact Files requires 1–20 paths")
-        docs = [p["plan_md"],p["progress_md"]] + [item["file"] for item in p["phases"]]
+        docs = [p["plan_md"],p["progress_md"],p.get("decisions_md")] + [item["file"] for item in p["phases"]]
+        if p.get("decisions_md") and p.get("decisions_lines", 0) > 40:
+            notes.append("decisions.md exceeds 40 lines (keep delta decisions concise)")
         for doc in docs:
             if not doc: continue
             body = doc.read_text(encoding="utf-8")
@@ -933,6 +953,99 @@ def cmd_done(args, plans_root, st):
     print(card_end("💡 Next: run `phased-plan next` when ready for the next task or phase.", st))
 
 
+def cmd_decide(args, plans_root, st):
+    if not (getattr(args, "slug", None) or "").strip():
+        sys.exit("Missing plan name")
+    plans = match_plans(plans_root, args.slug)
+    if len(plans) > 1:
+        sys.exit("Ambiguous plan. Use the complete folder name.")
+    if not plans:
+        sys.exit(f"No plan matching '{args.slug}' in {plans_root}")
+    plan = plans[0]
+
+    decision_text = args.decision.strip()
+    if not decision_text or "\n" in decision_text or "\r" in decision_text:
+        sys.exit("Use a non-empty single-line decision summary")
+    rationale = (args.rationale or "").strip()
+    if "\n" in rationale or "\r" in rationale:
+        sys.exit("Use a single-line --rationale")
+
+    phase_tag = "plan"
+    if args.phase:
+        ph = resolve_phase_file(plan, args.phase)
+        m = re.match(r"phase-(\d+)", ph["name"], re.I)
+        phase_tag = f"Phase {int(m.group(1)):02d}" if m else ph["name"]
+    elif plan["active_phase"]:
+        m = re.match(r"phase-(\d+)", plan["active_phase"]["name"], re.I)
+        phase_tag = f"Phase {int(m.group(1)):02d}" if m else plan["active_phase"]["name"]
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    entry = f"- `[{today} · {phase_tag}]` {decision_text}"
+    if rationale:
+        entry += f" — _{rationale}_"
+
+    dec_path = plan["dir"] / "decisions.md"
+    if dec_path.is_symlink():
+        sys.exit("Refusing symbolic decisions.md")
+    if dec_path.is_file():
+        existing = dec_path.read_text(encoding="utf-8", errors="replace").rstrip()
+        new_text = existing + "\n" + entry + "\n"
+    else:
+        header = (
+            f"# Delta Decisions — {plan['name']}\n\n"
+            f"> Compact architectural & contract decisions locked during execution (read instead of completed phase TODOs).\n\n"
+        )
+        new_text = header + entry + "\n"
+    save_file(dec_path, new_text)
+    updated = parse_plan(plan["dir"])
+
+    if args.json:
+        print(json.dumps({
+            "plan": plan["name"],
+            "phase": phase_tag,
+            "file": str(dec_path),
+            "recorded": entry,
+            "total_decisions": len(updated["decisions"]),
+        }, indent=2, ensure_ascii=False))
+        return
+
+    print(card_top("Phased Plan · decide", st.green("🟢 RECORDED"), st))
+    print(card_row("Plan", f"{st.white(plan['name'])}  ·  {st.cyan(phase_tag)}", st))
+    print(card_row("Decision", st.white(decision_text), st))
+    if rationale:
+        print(card_row("Rationale", st.dim(rationale), st))
+    print(card_row("Ledger", f"{dec_path.name} ({len(updated['decisions'])} decision(s))", st))
+    print(card_end("💡 `phased-plan next` now points fresh sessions to decisions.md automatically.", st))
+
+
+def cmd_decisions(args, plans_root, st):
+    plans = match_plans(plans_root, args.slug)
+    if not plans:
+        sys.exit(f"No matching plan found in {plans_root}")
+    if args.json:
+        print(json.dumps([
+            {
+                "plan": p["name"],
+                "file": str(p["decisions_md"]) if p["decisions_md"] else None,
+                "count": len(p["decisions"]),
+                "decisions": p["decisions"],
+            }
+            for p in plans
+        ], indent=2, ensure_ascii=False))
+        return
+
+    tot = sum(len(p["decisions"]) for p in plans)
+    print(card_top("Phased Plan · Delta Decisions", f"{tot} decision(s)", st))
+    for p in plans:
+        print(card_sec(f"{p['name']} ({len(p['decisions'])})", st))
+        if not p["decisions"]:
+            print(card_line(st.dim("(no delta decisions recorded yet — use `phased-plan decide`)"), st))
+        else:
+            for d in p["decisions"]:
+                print(card_line(f"• {d}", st))
+    print(card_end("💡 Record locked phase contracts via `phased-plan decide <slug> \"<decision>\" --rationale \"<why>\"`.", st))
+
+
 def main():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--dir", default=argparse.SUPPRESS, help="Workspace or plans/ directory (default: current directory)")
@@ -986,6 +1099,15 @@ def main():
     p_done.add_argument("--undo", action="store_true", help="Uncheck task(s) back to [ ] and recalculate checklist counts")
     p_done.add_argument("--sync-next", action="store_true", help="Also overwrite a custom Next Exact Action in progress.md")
 
+    p_decide = sub.add_parser("decide", parents=[common], help="Record a compact locked architectural/contract decision in decisions.md")
+    p_decide.add_argument("slug", help="Plan slug or substring (e.g. billing)")
+    p_decide.add_argument("decision", help="Concise single-line decision locked during this phase")
+    p_decide.add_argument("--phase", help="Optional phase number/name (default: active phase)")
+    p_decide.add_argument("--rationale", help="Optional short rationale explaining why")
+
+    p_decisions = sub.add_parser("decisions", parents=[common], help="Show compact delta decisions recorded for plan(s)")
+    p_decisions.add_argument("slug", nargs="?", help="Optional substring filter for plan name")
+
     args = parser.parse_args(namespace=argparse.Namespace(dir=".", color_mode="auto", json=False))
     st = make_style(args.color_mode)
     plans_root = resolve_plans_root(args.dir)
@@ -1002,6 +1124,10 @@ def main():
         cmd_add_task(args, plans_root, st)
     elif args.cmd == "done":
         cmd_done(args, plans_root, st)
+    elif args.cmd == "decide":
+        cmd_decide(args, plans_root, st)
+    elif args.cmd == "decisions":
+        cmd_decisions(args, plans_root, st)
     else:
         if not hasattr(args, "slug"):
             args.slug = None

@@ -4,7 +4,7 @@
 Uses Python standard library only (Python 3.9+). Never modifies repo files or calls any AI model.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 import argparse
 import base64
@@ -14,8 +14,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1107,6 +1109,212 @@ def fetch_sonar_findings(base_url, project_key, token=None, branch=None, pr=None
     return parsed_res
 
 
+# --- Optional Local Static-Analysis Scanners (--doctor & opt-in --run-tools) ---
+
+OSS_SCANNER_CATALOG = [
+    {"id": "gitleaks", "bin": "gitleaks", "cat": "Secrets (offline)", "runner": True, "install": "brew install gitleaks", "sarif_hint": "gitleaks detect --no-git -f sarif -r gitleaks.sarif"},
+    {"id": "semgrep", "bin": "semgrep", "cat": "SAST / Taint", "runner": True, "install": "brew install semgrep", "sarif_hint": "semgrep scan --metrics=off --sarif --output semgrep.sarif"},
+    {"id": "trivy", "bin": "trivy", "cat": "CVE / IaC / Secrets", "runner": True, "install": "brew install trivy", "sarif_hint": "trivy fs --format sarif --output trivy.sarif ."},
+    {"id": "detekt", "bin": "detekt", "cat": "Kotlin Linter", "runner": False, "install": "brew install detekt", "sarif_hint": "detekt --report sarif:detekt.sarif"},
+    {"id": "swiftlint", "bin": "swiftlint", "cat": "Swift Linter", "runner": False, "install": "brew install swiftlint", "sarif_hint": "swiftlint lint --reporter sarif > swiftlint.sarif"},
+    {"id": "ruff", "bin": "ruff", "cat": "Python Linter", "runner": False, "install": "brew install ruff", "sarif_hint": "ruff check --output-format sarif > ruff.sarif"},
+    {"id": "eslint", "bin": "eslint", "cat": "TS/JS Linter", "runner": False, "install": "npm i -D eslint", "sarif_hint": "eslint -f @microsoft/eslint-formatter-sarif -o eslint.sarif ."},
+]
+
+ALLOWED_RUN_TOOLS = tuple(t["id"] for t in OSS_SCANNER_CATALOG if t["runner"])
+MAX_RUNNER_FILES = 250
+MAX_RUNNER_FILE_BYTES = 2 * 1024 * 1024
+
+
+def collect_doctor_report():
+    """Check installed local static analysis scanners (100% offline, zero network)."""
+    tools = []
+    ready_runners = 0
+    for item in OSS_SCANNER_CATALOG:
+        path = shutil.which(item["bin"])
+        installed = bool(path)
+        if installed and item["runner"]:
+            ready_runners += 1
+        tools.append({
+            "id": item["id"],
+            "bin": item["bin"],
+            "category": item["cat"],
+            "runner": item["runner"],
+            "installed": installed,
+            "path": path,
+            "install": item["install"],
+            "sarifHint": item["sarif_hint"],
+        })
+    return {
+        "version": __version__,
+        "readyRunners": ready_runners,
+        "totalRunners": len(ALLOWED_RUN_TOOLS),
+        "installedTotal": sum(1 for t in tools if t["installed"]),
+        "totalTools": len(tools),
+        "tools": tools,
+    }
+
+
+def _stage_scope_files(repo_root, scope_files, dest_dir):
+    """Copy regular, non-symlink in-scope files into a temp dir preserving repo-relative layout."""
+    staged = []
+    skipped = 0
+    root_res = Path(repo_root).resolve()
+    for rel in scope_files[:MAX_RUNNER_FILES]:
+        norm = normalize_finding_path(rel)
+        if not norm or norm.startswith(".."):
+            continue
+        src = (root_res / norm)
+        if src.is_symlink() or not src.is_file():
+            continue
+        try:
+            src_res = src.resolve()
+            src_res.relative_to(root_res)
+            if src_res.stat().st_size > MAX_RUNNER_FILE_BYTES:
+                skipped += 1
+                continue
+            dst = dest_dir / norm
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_res, dst)
+            staged.append(norm)
+        except (OSError, ValueError):
+            skipped += 1
+    return staged, skipped
+
+
+def run_local_scanners(repo_root, scope_files, tools_spec, semgrep_config=None, offline=False):
+    """Opt-in runner for local read-only security/SAST scanners scoped strictly to diff/target files."""
+    findings = []
+    tools_seen = Counter()
+    warnings = []
+    executed = []
+    filtered_out = 0
+
+    raw_items = [t.strip().lower() for t in str(tools_spec or "").split(",") if t.strip()]
+    if not raw_items:
+        return {"findings": [], "tools": {}, "executed": [], "warnings": [], "filteredOut": 0}
+
+    if "auto" in raw_items or "all" in raw_items:
+        selected = [tid for tid in ALLOWED_RUN_TOOLS if shutil.which(tid)]
+        if not selected:
+            warnings.append("No supported --run-tools binaries found (install gitleaks, semgrep, or trivy; check --doctor)")
+            return {"findings": [], "tools": {}, "executed": [], "warnings": warnings, "filteredOut": 0}
+    else:
+        selected = []
+        for tid in raw_items:
+            if tid not in ALLOWED_RUN_TOOLS:
+                warnings.append(f"Unsupported --run-tools entry '{tid}' (supported: {', '.join(ALLOWED_RUN_TOOLS)})")
+                continue
+            if tid not in selected:
+                selected.append(tid)
+
+    if not scope_files:
+        warnings.append("--run-tools skipped: no in-scope files to scan")
+        return {"findings": [], "tools": {}, "executed": [], "warnings": warnings, "filteredOut": 0}
+
+    root_res = Path(repo_root).resolve()
+    with tempfile.TemporaryDirectory(prefix="cr_scan_") as tmp:
+        tmp_path = Path(tmp)
+        scope_dir = tmp_path / "scope"
+        scope_dir.mkdir()
+        staged, skipped_cnt = _stage_scope_files(root_res, scope_files, scope_dir)
+        if skipped_cnt:
+            warnings.append(f"Skipped {skipped_cnt} oversized/unreadable file(s) during scanner staging")
+        if not staged:
+            return {"findings": [], "tools": {}, "executed": [], "warnings": warnings, "filteredOut": 0}
+
+        sarif_outputs = []
+        for tid in selected:
+            bin_path = shutil.which(tid)
+            if not bin_path:
+                warnings.append(f"Scanner '{tid}' not installed (see --doctor)")
+                continue
+            out_sarif = tmp_path / f"{tid}.sarif"
+            cmd = None
+            if tid == "gitleaks":
+                cmd = [
+                    bin_path, "detect", "--no-git",
+                    "--source", str(scope_dir),
+                    "-f", "sarif", "-r", str(out_sarif),
+                    "--exit-code", "0",
+                ]
+            elif tid == "semgrep":
+                eff_cfg = semgrep_config
+                if not eff_cfg:
+                    for local_cfg in (".semgrep.yml", ".semgrep.yaml", ".semgrep"):
+                        cand = root_res / local_cfg
+                        if cand.exists():
+                            eff_cfg = str(cand)
+                            break
+                if not eff_cfg:
+                    if offline:
+                        warnings.append("semgrep skipped in --offline mode without local .semgrep.yml or --semgrep-config")
+                        continue
+                    eff_cfg = "auto"
+                cmd = [
+                    bin_path, "scan", "--metrics=off",
+                    "--sarif", "--output", str(out_sarif),
+                    "--config", eff_cfg,
+                    str(scope_dir),
+                ]
+            elif tid == "trivy":
+                cmd = [
+                    bin_path, "fs",
+                    "--scanners", "vuln,secret,misconfig",
+                    "--format", "sarif",
+                    "--output", str(out_sarif),
+                    "--skip-version-check",
+                    "--quiet",
+                ]
+                if offline:
+                    cmd.append("--offline-scan")
+                cmd.append(str(scope_dir))
+
+            if not cmd:
+                continue
+            try:
+                proc = subprocess.run(cmd, cwd=str(scope_dir), capture_output=True, text=True, timeout=120)
+                if out_sarif.is_file() and out_sarif.stat().st_size > 0:
+                    sarif_outputs.append((tid, out_sarif))
+                    executed.append(tid)
+                elif proc.returncode != 0:
+                    err_msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip().splitlines()[-1][:140]
+                    warnings.append(f"{tid} failed: {err_msg}")
+                else:
+                    executed.append(tid)
+            except subprocess.TimeoutExpired:
+                warnings.append(f"{tid} timed out after 120s (fail-open)")
+            except OSError as exc:
+                warnings.append(f"{tid} could not run: {exc}")
+
+        scope_prefix = str(scope_dir).replace("\\", "/").rstrip("/") + "/"
+        scope_prefix_res = str(scope_dir.resolve()).replace("\\", "/").rstrip("/") + "/"
+        if sarif_outputs:
+            parsed = load_sarif_findings([str(p) for _, p in sarif_outputs], scope_files, include_all=True)
+            for f in parsed["findings"]:
+                fp = f.get("file", "")
+                for pref in (scope_prefix, scope_prefix_res):
+                    if fp.startswith(pref):
+                        fp = fp[len(pref):]
+                f["file"] = normalize_finding_path(fp) or fp
+                f["source"] = "runner"
+                findings.append(f)
+            tools_seen.update(parsed["tools"])
+            warnings.extend(parsed["warnings"])
+            filtered_out += parsed["filteredOut"]
+            for tid in executed:
+                if not any(k.lower() == tid for k in tools_seen):
+                    tools_seen.setdefault(tid, 0)
+
+    return {
+        "findings": findings,
+        "tools": dict(tools_seen),
+        "executed": executed,
+        "warnings": warnings,
+        "filteredOut": filtered_out,
+    }
+
+
 def detect_git_branch(repo):
     ok, out, _ = run_git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     branch = out.strip() if ok else ""
@@ -1117,6 +1325,9 @@ def attach_external_analysis(
     data,
     sarif_paths=(),
     sarif_all=False,
+    run_tools=None,
+    semgrep_config=None,
+    offline=False,
     sonar_enabled=False,
     sonar_url=None,
     sonar_project=None,
@@ -1125,8 +1336,8 @@ def attach_external_analysis(
     sonar_all=False,
     cfg=None,
 ):
-    """Enrich triage payload with optional SARIF / SonarQube findings (never called unless opted in)."""
-    if not sarif_paths and not sonar_enabled:
+    """Enrich triage payload with optional local scanners / SARIF / SonarQube findings (never called unless opted in)."""
+    if not sarif_paths and not run_tools and not sonar_enabled:
         return data
 
     scope_files = [c["path"] for c in data.get("changedFiles", ())] + [
@@ -1135,8 +1346,20 @@ def attach_external_analysis(
     findings = []
     tools_summary = Counter()
     warnings = []
+    executed_tools = []
     filtered_out = 0
     quality_gate = None
+
+    if run_tools:
+        r_res = run_local_scanners(
+            data["repo"], scope_files, run_tools,
+            semgrep_config=semgrep_config, offline=offline,
+        )
+        findings.extend(r_res["findings"])
+        tools_summary.update(r_res["tools"])
+        warnings.extend(r_res["warnings"])
+        executed_tools.extend(r_res["executed"])
+        filtered_out += r_res["filteredOut"]
 
     if sarif_paths:
         s_res = load_sarif_findings(sarif_paths, scope_files, include_all=sarif_all)
@@ -1166,11 +1389,22 @@ def attach_external_analysis(
         filtered_out += q_res["filteredOut"]
         quality_gate = q_res.get("qualityGate")
 
+    # Deduplicate findings across scanners & SARIF inputs
+    deduped = []
+    seen = set()
+    for f in findings:
+        key = (str(f.get("tool", "")).lower(), f.get("rule", ""), f.get("file", ""), f.get("line", 0))
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(f)
+    findings = deduped
+
     findings.sort(key=lambda x: (SEVERITY_RANK.get(x["severity"], 9), x["file"], x["line"]))
     if any(f.get("security") for f in findings) and "security.md" not in data["recommendedReferences"]:
         data["recommendedReferences"] = sorted(set(data["recommendedReferences"]) | {"security.md"})
 
-    data["externalAnalysis"] = {
+    ext_payload = {
         "qualityGate": quality_gate,
         "tools": dict(tools_summary),
         "findingsCount": len(findings),
@@ -1178,6 +1412,9 @@ def attach_external_analysis(
         "warnings": warnings,
         "findings": findings[:100],
     }
+    if executed_tools:
+        ext_payload["executedTools"] = executed_tools
+    data["externalAnalysis"] = ext_payload
     return data
 
 
@@ -1352,6 +1589,35 @@ def render_triage_card(data, st):
     print(card_end(st.dim("💡 Load ONLY listed references/*.md · inspect every hit directly · never guess."), st))
 
 
+def render_doctor_card(doc, st):
+    w = 78
+    badge = st.green(f"{doc['readyRunners']}/{doc['totalRunners']} runners ready") if doc["readyRunners"] else st.yellow("0 runners installed")
+    print(card_top(f"Code Review Prep · Doctor (v{doc['version']})", badge, st, width=w))
+    print(card_sec("Opt-In Diff-Scoped Scanners (--run-tools)", st, width=w))
+    for t in doc["tools"]:
+        if not t["runner"]:
+            continue
+        tid_s = f"{t['id']:10s}"
+        cat_s = f"{t['category']:20s}"
+        if t["installed"]:
+            val = f"{st.green('✓')} {st.white(tid_s)} {st.dim(cat_s)} {st.dim(str(t['path']))}"
+        else:
+            val = f"{st.yellow('○')} {st.dim(tid_s)} {st.dim(cat_s)} {t['install']}"
+        print(card_line(val, st))
+    print(card_sec("Companion SARIF Linters (feed via --sarif)", st, width=w))
+    for t in doc["tools"]:
+        if t["runner"]:
+            continue
+        tid_s = f"{t['id']:10s}"
+        cat_s = f"{t['category']:20s}"
+        if t["installed"]:
+            val = f"{st.green('✓')} {st.white(tid_s)} {st.dim(cat_s)} {st.dim(str(t['path']))}"
+        else:
+            val = f"{st.gray('○')} {st.dim(tid_s)} {st.dim(cat_s)} {t['install']}"
+        print(card_line(val, st))
+    print(card_end(st.dim("💡 Run `code-review-prep --run-tools gitleaks,semgrep,trivy` (or `auto`) to scan changed files."), st))
+
+
 def render_grade_card(res, st):
     w = 78
     r = res["readiness"]
@@ -1405,6 +1671,10 @@ def main():
     p.add_argument("--no-config", action="store_true", help="Ignore .codereview.json for a strict unfiltered audit")
     p.add_argument("--sarif", action="append", default=[], help="Optional local SARIF 2.1.0 report file (repeatable; SonarQube, Semgrep, Detekt, Ruff, Clippy, ESLint)")
     p.add_argument("--sarif-all", action="store_true", help="Include SARIF findings outside changed/target files (default: diff-scoped)")
+    p.add_argument("--doctor", action="store_true", help="Check installed local static-analysis scanners (offline, zero network)")
+    p.add_argument("--run-tools", metavar="TOOLS", help="Opt-in: run installed local scanners on changed files only (auto, or comma-separated: gitleaks,semgrep,trivy)")
+    p.add_argument("--semgrep-config", metavar="CFG", help="Optional Semgrep ruleset/path with --run-tools semgrep (default: local .semgrep.yml or auto)")
+    p.add_argument("--offline", action="store_true", help="Enforce strictly offline scanner flags with --run-tools (no rule/DB downloads)")
     p.add_argument("--sonar", action="store_true", help="Opt-in: fetch SonarQube Quality Gate & issues via REST API (uses SONAR_HOST_URL & SONAR_TOKEN)")
     p.add_argument("--sonar-url", help="SonarQube base URL (overrides SONAR_HOST_URL and .codereview.json)")
     p.add_argument("--sonar-project", help="SonarQube project key (overrides SONAR_PROJECT_KEY and .codereview.json)")
@@ -1421,6 +1691,14 @@ def main():
     p.add_argument("--json", action="store_true", help="Output JSON")
     a = p.parse_args()
     st = make_style(a.color_mode)
+
+    if a.doctor:
+        doc = collect_doctor_report()
+        if a.json:
+            print(json.dumps(doc, indent=2))
+        else:
+            render_doctor_card(doc, st)
+        return
 
     if a.score:
         raw = json.loads(a.score)
@@ -1446,6 +1724,9 @@ def main():
         data,
         sarif_paths=a.sarif,
         sarif_all=a.sarif_all,
+        run_tools=a.run_tools,
+        semgrep_config=a.semgrep_config,
+        offline=a.offline,
         sonar_enabled=a.sonar,
         sonar_url=a.sonar_url,
         sonar_project=a.sonar_project,

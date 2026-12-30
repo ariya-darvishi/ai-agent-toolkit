@@ -57,6 +57,10 @@ phased-plan add-task 01-billing-refund 1 "Add concurrent retry test"
 phased-plan done 01-billing-refund 1 1
 phased-plan done 01-billing-refund 01 1 --undo
 phased-plan done 01-billing-refund 1 all --confirm-all
+
+# 5. Record compact locked delta decisions so future sessions skip re-reading completed phases
+phased-plan decide 01-billing-refund "Use Idempotency-Key header on refund POST" --phase 1 --rationale "Prevent double refunds"
+phased-plan decisions 01-billing-refund
 ```
 
 ## Common Switches (Allowed Before or After Any Subcommand)
@@ -91,14 +95,16 @@ phased-plan init <slug> [options]
 | `--overview` | Flag | Append an entry to `plans/OVERVIEW.md` (creates it if absent). |
 | `--force` | Flag (reserved) | Reserved flag; existing plans are protected and never overwritten. |
 
-### `status` / `list` / `next` / `check` / `add-task` / `done`
+### `status` / `list` / `next` / `check` / `add-task` / `done` / `decide` / `decisions`
 
-- `phased-plan status [slug]` — Visual progress dashboard (default subcommand; auto-sizes filename column for suffixed phase names).
+- `phased-plan status [slug]` — Visual progress dashboard (default subcommand; auto-sizes filename column for suffixed phase names and displays recorded delta decisions count).
 - `phased-plan list` — Compact table of all plans.
-- `phased-plan next [slug] [--copy] [--raw]` — Generate (or copy) a fresh-session prompt for the next open phase.
-- `phased-plan check [slug]` — Validate structure, 1-phase-1-repo invariant, line budgets, and relative links (`STRUCTURE OK` | `REVIEW` | `ERROR`, exit `1` on error).
+- `phased-plan next [slug] [--copy] [--raw]` — Generate (or copy) a fresh-session prompt for the next open phase (automatically points to `decisions.md` when locked decisions exist).
+- `phased-plan check [slug]` — Validate structure, 1-phase-1-repo invariant, line budgets (including `decisions.md <= 40 lines`), and relative links (`STRUCTURE OK` | `REVIEW` | `ERROR`, exit `1` on error).
 - `phased-plan add-task <slug> <phase> "<task>" [--sync-next]` — Append a task before the trailing `progress.md` step (`<phase>` accepts `1`, `01`, `phase-01`, or `phase-01-backend.md`).
 - `phased-plan done <slug> <phase> <task> [--undo] [--confirm-all] [--sync-next]` — Check off or uncheck task(s) by 1-based number, unique substring, or `all --confirm-all`, syncing `progress.md` atomically.
+- `phased-plan decide <slug> "<decision>" [--phase N] [--rationale "<why>"]` — Append a compact single-line locked architectural/contract decision to `decisions.md` (read by subsequent sessions instead of completed phase TODOs).
+- `phased-plan decisions [slug]` — Display recorded delta decisions across matching plan(s).
 
 ## Bundled Examples (`examples/`)
 

@@ -232,6 +232,10 @@ code-review-prep [options]
 | `--no-config` | Flag | Ignore `.codereview.json` for a strict unfiltered audit. |
 | `--sarif PATH` | File path (repeatable) | Load local **SARIF 2.1.0** report(s) from SonarQube, Semgrep, Roslyn Analyzers (`dotnet build /p:ErrorLog=out.sarif`), Detekt, Ruff, ESLint, Clippy, or CodeQL (100% offline; filtered to changed/target files by default). |
 | `--sarif-all` | Flag | Include SARIF findings outside the current diff/target scope. |
+| `--doctor` | Flag | Check installed local static-analysis scanners (`gitleaks`, `semgrep`, `trivy`, `detekt`, `swiftlint`, `ruff`, `eslint`) offline with zero network calls. |
+| `--run-tools TOOLS` | `auto` or CSV (`gitleaks,semgrep,trivy`) | Opt-in: execute installed read-only scanners on **changed/target files only** inside a disposable temp staging directory and merge deduplicated SARIF findings into the triage card (`semgrep` runs with `--metrics=off`). |
+| `--semgrep-config CFG` | Path or ruleset | Optional Semgrep config with `--run-tools semgrep` (defaults to local `.semgrep.yml` if present, otherwise `auto`). |
+| `--offline` | Flag | Enforce strictly offline scanner flags with `--run-tools` (passes `--offline-scan` to `trivy` and skips `semgrep` if no local ruleset exists). |
 | `--sonar` | Flag (opt-in) | Fetch SonarQube Quality Gate & unresolved issues via REST API (stdlib `urllib` only; 10s timeout; fail-open; reads `SONAR_TOKEN` from env only). |
 | `--sonar-url URL` | `http://` or `https://` URL | SonarQube server base URL (overrides `SONAR_HOST_URL` and `.codereview.json` `sonar.url`). |
 | `--sonar-project KEY` | String | SonarQube project key (overrides `SONAR_PROJECT_KEY` and `.codereview.json` `sonar.projectKey`). |
@@ -352,11 +356,20 @@ Tailor `code-review` per repository at two optional levels (zero penalty if abse
 
 ---
 
-## Optional Static Analysis (`--sarif` & `--sonar`)
+## Optional Static Analysis (`--doctor`, `--run-tools`, `--sarif` & `--sonar`)
 
-Both integrations are **100% optional** (zero score penalty and zero network calls when unused) and run inside `code-review-prep` at **0 AI tokens**, filtering findings down to only the files in your diff so context stays compact:
+All integrations are **100% optional** (zero score penalty and zero network calls when unused) and run inside `code-review-prep` at **0 AI tokens**, filtering findings down to only the files in your diff so context stays compact:
 
-### Option A — Universal Offline SARIF 2.1.0 (`--sarif`, Recommended)
+### Option A — Opt-In Local Scanners (`--doctor` & `--run-tools`, Diff-Scoped)
+Check installed binaries offline, then run `gitleaks`, `semgrep` (`--metrics=off`), and/or `trivy` exclusively on the changed/target files (staged read-only into a disposable temp directory; never mutates the repo):
+
+```sh
+code-review-prep --doctor                                         # Inspect installed scanners (0 network)
+code-review-prep --base main --run-tools auto                     # Run installed runners on changed files only
+code-review-prep --staged --run-tools gitleaks,trivy --offline    # Strictly offline secret + vuln scan
+```
+
+### Option B — Universal Offline SARIF 2.1.0 (`--sarif`, Recommended)
 Works with **any** static analyzer that exports SARIF (**SonarQube**, **Semgrep**, **Roslyn Analyzers** for C#/.NET via `dotnet build /p:ErrorLog=roslyn.sarif`, **Detekt** for Kotlin, **Ruff** for Python, **ESLint**, **Cargo Clippy**, **CodeQL**):
 
 ```sh
@@ -367,7 +380,7 @@ code-review-prep --base main --sarif semgrep.sarif --sarif detekt.sarif
 sh tools/code-review/examples/sarif-demo.sh
 ```
 
-### Option B — Direct Opt-In SonarQube REST API (`--sonar`, Zero MCP Needed)
+### Option C — Direct Opt-In SonarQube REST API (`--sonar`, Zero MCP Needed)
 Uses Python's stdlib `urllib.request` only (no MCP server, no `pip install`, 10s timeout, fail-open). **Never put tokens in `.codereview.json`** — `code-review-prep` reads `SONAR_TOKEN` exclusively from your shell environment and warns if a token key appears in JSON:
 
 ```sh

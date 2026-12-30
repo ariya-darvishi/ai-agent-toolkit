@@ -42,7 +42,7 @@ Examples:
   curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
     | sh -s -- --clients agy,cursor,claude
   curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.2.0/install.sh \
-    | sh -s -- --ref v1.2.0 --clients agy,cursor,claude
+    | sh -s -- --ref v1.3.0 --clients agy,cursor,claude
 EOF
 }
 
