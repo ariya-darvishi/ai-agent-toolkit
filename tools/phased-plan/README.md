@@ -113,6 +113,23 @@ phased-plan init <slug> [options]
 - [`examples/plan-start-prompt-en.txt`](examples/plan-start-prompt-en.txt) & [`examples/plan-start-prompt-fa.txt`](examples/plan-start-prompt-fa.txt) — English & Persian prompts for starting bounded discovery.
 - [`examples/phase-prompt.en.txt`](examples/phase-prompt.en.txt) & [`examples/phase-prompt.txt`](examples/phase-prompt.txt) — Fresh-session phase execution prompt templates.
 
+## Token Economics: Run `done` Locally After Verification (0 Tokens)
+
+Never spend a follow-up agent turn at the end of a phase just to check off tasks in `progress.md`:
+
+| Where you run `phased-plan done` | Token cost | Risk / trade-off |
+| --- | --- | --- |
+| **Your own terminal (recommended)** | **0 tokens** | Local Python script (~0.1s); zero model/quota burn. |
+| **Follow-up message in the finished phase session** | **~140K–200K tokens** *(~90% cached)* | Re-sends the entire 70K–100K end-of-phase context across 2 turns (tool call + reply) on an expensive model just to toggle checkboxes. |
+| **Fresh empty session** | **~30K–50K tokens** | Unnecessary system-prompt + tool-schema overhead for a 1-line local CLI command. |
+| **Inside the agent's final turn before tests** | **~2K–3K tokens** | Low cost, but marks unverified code as `done` if a build or test subsequently fails. |
+
+**Best practice (0 tokens, 1 copy-paste):** Have the agent update only `## Handoff` in `progress.md` and print both the phase's `Verification Commands` and the ready-to-copy `phased-plan done` command at the end of its reply. Chain them with `&&` in your terminal so checkboxes are marked **only** when every check exits `0`:
+
+```sh
+<verification-commands> && phased-plan --dir <plans-parent-dir> done <slug> <phase> all --confirm-all
+```
+
 ## Sync & Safety Notes
 
 - Custom user-written `Next Exact Action` text in `progress.md` is preserved automatically during `done` and `add-task` unless `--sync-next` is passed.
