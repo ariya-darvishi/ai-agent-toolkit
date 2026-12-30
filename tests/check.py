@@ -41,7 +41,9 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
         assert "Already exists" in run("sh","install.sh","--only","skills","--clients",agent)
     assert "L2-L4 | fun two()" in run("sh","tools/file-outline/examples/smoke.sh")
     assert "L1 | fun one()" in run(loc/"file-outline","tools/file-outline/examples/Tiny.kt")
-    print("OK  isolated installation, skills, generated hook commands and Kotlin outline")
+    assert run(loc/"rgx","--version").strip()=="rgx 1.0.0"
+    assert "BillingService.kt" in run("sh","tools/rgx/examples/smoke.sh")
+    print("OK  isolated installation, skills, generated hook commands, Kotlin outline and rgx")
     demo=ROOT/'tests/fixtures/rollout-demo.jsonl'
     price=ROOT/'tools/session-monitor/pricing.example.json'
     rows=[json.loads(line) for line in demo.read_text().splitlines()]
@@ -380,5 +382,6 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     print("OK  code-review-prep v1.2.0 (--version, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
     print(run(PY,"tests/handoff.py").strip())
     print(run(PY,"tests/mobile_review.py").strip())
+    print(run(PY,"tests/rgx.py").strip())
     print(run("sh","tools/step-budget/smoke-test.sh").strip())
     print("All checks passed. Client integration remains a separate test.")

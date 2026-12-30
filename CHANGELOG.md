@@ -13,14 +13,33 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
-| **AI Agent Toolkit (Suite)** | `1.1.0` | `v1.1.0` | `./install.sh --help` |
+| **AI Agent Toolkit (Suite)** | `1.2.0` | `v1.2.0` | `./install.sh --help` |
 | [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.2.0` | `code-review/v1.2.0` | `code-review-prep --version` |
 | [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.3.1` | `mobile-app-review/v1.3.1` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.0.0` | `file-outline/v1.0.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.1.0` | `phased-plan/v1.1.0` | `phased-plan --version` |
+| [`rgx`](tools/rgx/README.md) | `1.0.0` | `rgx/v1.0.0` | `rgx --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.1.0` | `session-monitor/v1.1.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.1.0` | `step-budget/v1.1.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[v1.2.0]` — 2026-12-30 (Suite Release)
+
+Umbrella release adding [`rgx/v1.0.0`](#rgxv100--2026-12-30) (`rg`-backed file/content search + safe dry-run-first atomic rename/undo CLI & Agent Skill across 6 ecosystems), Python 3.9+ `--only rgx` support in `install.sh`, and unified toolkit counts (**8 CLIs + 6 Agent Skills**) across docs, tests, and showcase.
+
+---
+
+## `[rgx/v1.0.0]` — 2026-12-30
+
+### Added
+- **New zero-dependency tool & Agent Skill [`tools/rgx/`](tools/rgx/README.md) (`rgx 1.0.0`, Python 3.9+ stdlib + `rg` primary engine with automatic stdlib fallback):**
+  - **System-wide & scoped file/content search (`rgx files`, `rgx find`):** Exact `path:line:col`, context lines (`-C/-B/-A`), multi-language enclosing symbol detection (`in fun ...`, `in func ...`, `in def ...`, `in class ...`), `--home`/`--system` presets (pruning macOS caches and virtual/firmlink loops), optional macOS `--spotlight` (`mdfind`) fast-path, `--lines START:END`, `--skip-comments`, progressive-disclosure `--summary` / `--compact` / `--json`, plus interactive `--pick` (`--fzf`), `--open`, and `--copy`.
+  - **6-ecosystem `--package` & `--module` scoping (with `--with-importers` & `--exact-package`):** Supports Android/Kotlin/Java (`package`, Gradle `:feature:billing`), Swift/iOS (`Package.swift` `Sources/<Target>`, Xcode dirs, `@testable import`), Python, TypeScript/JS (`@scope/pkg`), Rust (`Cargo.toml`), and Go (`go.mod`), plus exact multi-path filename targeting (`--in pathA pathB --name Config.kt`).
+  - **Dry-run-first atomic `replace` & `rename`:** Literal by default (`--word`, `--regex`, `--preserve-case` across camelCase/PascalCase/snake_case/SCREAMING_SNAKE/kebab-case, non-chaining `--map`/`--map-file`, combined content + filename/dir rename via `--with-paths`/`--include-dirs`, interactive `-i`, and preservation of `chmod`, UTF-8 BOM, and `LF`/`CRLF`).
+  - **6-layer safety architecture & SHA-256 verified `undo` / `history`:** Dry-run default, protected OS/VCS/sensitive path hard-block, `$HOME` `--allow-broad` gate, blast-radius `--max-files`/`--max-matches` gates, collision/binary/symlink/Git (`--require-clean-git`) checks, and external atomic undo journal (`RGX_STATE_DIR`).
+  - Wired into unified [`install.sh`](install.sh) (`--only rgx`, `all`, `core`, `clis`, `skills` — now **8 CLIs + 6 Agent Skills**), [`tests/rgx.py`](tests/rgx.py), and [`tests/check.py`](tests/check.py).
 
 ---
 

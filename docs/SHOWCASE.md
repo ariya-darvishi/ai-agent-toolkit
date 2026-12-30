@@ -18,6 +18,7 @@ See what every tool in **AI Agent Toolkit** actually looks like in your terminal
 | 6 | **[`file-outline`](#6-file-outline--outline-first--slice-code-discovery)** | Extracts declaration signatures & approximate line spans so agents read targeted slices instead of dumping whole files into context. | [`tools/file-outline/`](../tools/file-outline/README.md) |
 | 7 | **[`ripgrep` (`rg`)](#7-ripgrep-rg--focused-log--code-search-optional-integration)** | Finds exact literal error lines with minimal surrounding context instead of reading megabyte build logs. | [`integrations/ripgrep/`](../integrations/ripgrep/README.md) |
 | 8 | **[`mobile-review-prep`](#8-mobile-review-prep--360-mobile-app-audit-cli--4-team-scorecard)** | Audits Kotlin Android, Swift iOS, KMP/CMP & Swift-Android across 17 modular `--focus` domains (incl. `states-lists`, `motion`, `database`, `release-binary`, `testing-qa`, `icons`, `parity`) in plain terminals or AI agents. | [`tools/mobile-app-review/`](../tools/mobile-app-review/README.md) |
+| 9 | **[`rgx`](#9-rgx--fast-filecontent-search--safe-atomic-rename)** | Finds files & content anywhere on disk (with `path:line:col` & enclosing symbols) and performs dry-run-first atomic renames (`--preserve-case`, 6-ecosystem `--package`/`--module`, `--with-paths`) with SHA-256 verified `undo`. | [`tools/rgx/`](../tools/rgx/README.md) |
 
 ---
 
@@ -369,3 +370,56 @@ fun two() {
 │  Run installed OSS:    mobile-review-prep --dir . --run-tools
 ╰─ 💡 All OSS integrations are 100% optional & fail-open; core CLI always runs with 0 deps.
 ```
+
+---
+
+## 9. `rgx` — Fast File/Content Search & Safe Atomic Rename
+
+**Command:** `sh tools/rgx/examples/smoke.sh` (`files`, package-scoped `find`, and `--preserve-case` dry-run `rename` on synthetic Kotlin/Swift fixtures)
+
+```text
+╭─ rgx files ──────────────────────────────────────────────────── 2 found · rg
+│  Scope       tools/rgx/examples/demo-workspace
+│  Pattern     *Billing*
+├─ Matches (2) ───────────────────────────────────────────────────────────────
+│    240B  2026-12-30 12:55  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt
+│    150B  2026-12-30 12:55  tools/rgx/examples/demo-workspace/ios-kit/Sources/BillingKit/BillingClient.swift
+╰─ ✓ 2 item(s)
+
+╭─ rgx find ───────────────────────────────── 2 hits · 2 files · scoped-python
+│  Query       'loadUserProfile' (literal)
+│  Package     com.demo.billing (+importers)
+├─ tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/app/CheckoutScreen.kt (1) ───
+│      6:46  │     fun render(id: String): String = service.loadUserProfile(id)  in fun render
+├─ tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt (1) ───
+│      5:9   │     fun loadUserProfile(userProfileId: String): String {  in fun loadUserProfile
+╰─ ✓ 2 hit(s) in 2 file(s)
+
+╭─ rgx rename ───────────────────────────────────── DRY-RUN (0 bytes modified)
+│  Mapping     userProfile→accountSettings, UserProfile→AccountSettings, user_profile→account_settings, USER_PROFILE→ACCOUNT_SETTINGS, user-profile→account-settings (+2 more)
+│  Impact      8 replacement(s) in 2 file(s)
+│  Comments    ⚠ 1 hit(s) inside comments (use --skip-comments to skip)
+├─ Content Changes (2 file(s)) ───────────────────────────────────────────────
+│  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/app/CheckoutScreen.kt  1 hit(s)
+│    @@ -4,4 +4,4 @@
+│     class CheckoutScreen(private val service: BillingService) {
+│    -    fun render(id: String): String = service.loadUserProfile(id)
+│    +    fun render(id: String): String = service.loadAccountSettings(id)
+│     }
+│  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt  7 hit(s)  (1 in comments)
+│    @@ -2,8 +2,8 @@
+│     class BillingService {
+│    -    // Legacy userProfile helper comment
+│    -    fun loadUserProfile(userProfileId: String): String {
+│    -        val user_profile = "user-profile:$userProfileId"
+│    -        return user_profile
+│    +    // Legacy accountSettings helper comment
+│    +    fun loadAccountSettings(accountSettingsId: String): String {
+│    +        val account_settings = "account-settings:$accountSettingsId"
+│    +        return account_settings
+│         }
+│     }
+╰─ 💡 Dry-run only — re-run with --apply (or --apply -i) to write changes.
+```
+
+→ Full docs, 6-layer safety architecture, 6-ecosystem `--package`/`--module` table, `--map`, `--spotlight`, and `rgx undo`: [`tools/rgx/README.md`](../tools/rgx/README.md)

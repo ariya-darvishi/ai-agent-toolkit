@@ -2,10 +2,10 @@
 
 [![Release](https://img.shields.io/github/v/tag/ariya-darvishi/ai-agent-toolkit?filter=v*&label=release&color=0ea5e9)](https://github.com/ariya-darvishi/ai-agent-toolkit/tags)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10%2B%20(code--review%203.9%2B)-3776ab.svg)](docs/GUIDE.md#prerequisites)
+[![Python](https://img.shields.io/badge/python-3.10%2B%20(code--review%20%2F%20rgx%203.9%2B)-3776ab.svg)](docs/GUIDE.md#prerequisites)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-14b8a6.svg)](#)
 
-A modular, zero-dependency suite of **7 local Python CLI utilities**, **5 Agent Skills**, **lifecycle budget hooks**, **project rule/ignore templates**, and **optional third-party setup helpers** built to make AI-assisted software engineering faster, safer, and drastically lower in token usage across **plain terminals (no AI agent required)**, **Antigravity (App & CLI)**, **Claude Code (CLI)**, **Cursor**, and **Codex**.
+A modular, zero-dependency suite of **8 local Python CLI utilities**, **6 Agent Skills**, **lifecycle budget hooks**, **project rule/ignore templates**, and **optional third-party setup helpers** built to make AI-assisted software engineering faster, safer, and drastically lower in token usage across **plain terminals (no AI agent required)**, **Antigravity (App & CLI)**, **Claude Code (CLI)**, **Cursor**, and **Codex**.
 
 > **100% Local & Zero External Dependencies:** Every custom Python tool in this repository uses Python's standard library only, never calls an AI model or billing API, and runs completely offline from your terminal. *(When an AI assistant invokes a CLI or you paste its output into chat, only that compact output enters model context.)*
 
@@ -18,11 +18,11 @@ Start here for the big picture and live visual previews, or open **[`docs/GUIDE.
 Every tool covers one concrete stage of the AI-assisted engineering loop — and each module is **self-contained** (with its own `README.md`, `examples/`, and standalone `install.sh`):
 
 ```text
-  1. DISCOVER (narrowly)          2. PLAN (>5 to 100+ files)        3. MONITOR & GUARD (live)
-  ──────────────────────          ──────────────────────────        ─────────────────────────
-  file-outline + rg + Graphify    phased-plan + phased-planning     step-budget-hook.py (3-tier)
-  Read symbol ranges & slices     Entry Anchors + Follow Pattern    session-monitor (audit/cost)
-  instead of full files           Horizontal mobile/multi-repo      Culprit attribution + cooldown
+  1. DISCOVER & RENAME (narrowly)   2. PLAN (>5 to 100+ files)        3. MONITOR & GUARD (live)
+  ───────────────────────────────   ──────────────────────────        ─────────────────────────
+  rgx + file-outline + Graphify     phased-plan + phased-planning     step-budget-hook.py (3-tier)
+  Find files/content + safe undo    Entry Anchors + Follow Pattern    session-monitor (audit/cost)
+  Read symbol ranges & slices       Horizontal mobile/multi-repo      Culprit attribution + cooldown
                 │                              │                                 │
                 └──────────────────────────────┼─────────────────────────────────┘
                                                ▼
@@ -37,7 +37,7 @@ Every tool covers one concrete stage of the AI-assisted engineering loop — and
 
 ## Visual Showcase (Sample Outputs)
 
-All examples below use **100% synthetic/mock data** rendered directly by the bundled CLIs (`--no-color` shown; interactive terminals display ANSI colors automatically). Browse the complete side-by-side gallery of all 7 CLIs + `rg` in **[`docs/SHOWCASE.md`](docs/SHOWCASE.md)**.
+All examples below use **100% synthetic/mock data** rendered directly by the bundled CLIs (`--no-color` shown; interactive terminals display ANSI colors automatically). Browse the complete side-by-side gallery of all 8 CLIs + `rg` in **[`docs/SHOWCASE.md`](docs/SHOWCASE.md)**.
 
 ### `code-review-prep` — Zero-Token Diff Pre-Scanner & Deterministic A–F Quality Grade
 
@@ -167,10 +167,11 @@ Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_comman
 
 ## Complete Component Matrix
 
-### 1. Custom Python CLI Utilities (7 Zero-Dependency Tools in [`tools/`](tools/README.md))
+### 1. Custom Python CLI Utilities (8 Zero-Dependency Tools in [`tools/`](tools/README.md))
 
 | CLI Tool | Version Tag | Source | Docs & Examples | What It Does | Python |
 | --- | --- | --- | --- | --- | --- |
+| **`rgx`** | `rgx/v1.0.0` | [`tools/rgx/rgx.py`](tools/rgx/rgx.py) | [`README.md`](tools/rgx/README.md) · [`examples/`](tools/rgx/examples/) | Fast file/content search (`rg` + stdlib fallback + optional macOS `--spotlight`) showing exact `path:line:col`, context & enclosing symbol, plus dry-run-first atomic `replace`/`rename` (`--preserve-case`, `--map`, `--with-paths`, 6-ecosystem `--package`/`--module` incl. Android/Kotlin/Java & Swift/iOS), 6-layer safety gates & SHA-256 verified `undo`. | 3.9+ |
 | **`file-outline`** | `file-outline/v1.0.0` | [`tools/file-outline/file-outline.py`](tools/file-outline/file-outline.py) | [`README.md`](tools/file-outline/README.md) · [`examples/`](tools/file-outline/examples/) | Extracts declaration signatures and approximate line ranges for `.kt`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx` so agents read targeted slices instead of whole files. | 3.10+ |
 | **`session-monitor`** | `session-monitor/v1.1.0` | [`tools/session-monitor/session-monitor.py`](tools/session-monitor/session-monitor.py) | [`README.md`](tools/session-monitor/README.md) · [`examples/`](tools/session-monitor/examples/) | Read-only local usage audit across Antigravity App/CLI, Claude Code CLI, Codex, and Cursor (context size with over-budget overflow bar, cache share, MCP/tool spikes, compactions, `--today` partial/complete totals, explicit API estimates, `--health`). | 3.10+ |
 | **`step-budget-hook.py`** | `step-budget/v1.1.0` | [`tools/step-budget/step-budget-hook.py`](tools/step-budget/step-budget-hook.py) | [`README.md`](tools/step-budget/README.md) · [`examples/`](tools/step-budget/examples/) | Advisory lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier escalation (`WATCH` → `COMPACT` → `HANDOFF`), over-budget overflow bar, culprit tool/MCP attribution, per-turn cooldown, spike/uncached detection, and `--doctor`. | 3.10+ |
@@ -179,10 +180,11 @@ Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_comman
 | **`code-review-prep`** | `code-review/v1.2.0` | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, optional `--sarif` & `--sonar` static analysis, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
 | **`mobile-review-prep`** | `mobile-app-review/v1.3.1` | [`tools/mobile-app-review/scripts/mobile-review-prep.py`](tools/mobile-app-review/scripts/mobile-review-prep.py) | [`README.md`](tools/mobile-app-review/README.md) · [`examples/`](tools/mobile-app-review/examples/) | Standalone terminal & CI 360° mobile app auditor for Kotlin Android, Swift iOS, KMP/CMP & Swift-on-Android (Skip): 17 modular `--focus` domains (incl. `states-lists`, `motion`, `database`, `release-binary`, `testing-qa`, `parity`), `--auto-reports`, Compose Compiler Metrics, Gitleaks/Trivy/MobSF/SARIF/Lint/JUnit ingestion, `--doctor`, opt-in `--run-tools`, `--checklist`, `--baseline`, `--fail-on`, and 4-team A–F scorecard. | 3.9+ |
 
-### 2. Reusable Agent Skills (5 Colocated Skills inside [`tools/`](tools/README.md))
+### 2. Reusable Agent Skills (6 Colocated Skills inside [`tools/`](tools/README.md))
 
 | Skill | Location | Paired CLI | Best For |
 | --- | --- | --- | --- |
+| **`rgx`** | [`tools/rgx/SKILL.md`](tools/rgx/SKILL.md) | `rgx` | Progressive-disclosure file/content search (`--summary`/`--compact`, enclosing symbols, 6-ecosystem `--package`/`--module`) and dry-run-first atomic undoable renames instead of verbose `grep` or unsafe `sed -i`. |
 | **`code-review`** | [`tools/code-review/SKILL.md`](tools/code-review/SKILL.md) + 9 `references/*.md` | `code-review-prep` + `file-outline` | Security-first, multi-language PR/branch/file reviews across Android, Kotlin, Java, KMP, Swift/iOS, Rust, TS/JS/Next.js, Go, Python, C#/.NET, SQL Migrations, Docker & CI/CD. Respects project architecture (`MVI`, `MVVM`, Modular, Hexagonal) via `.codereview.md`/`AGENTS.md`/`CLAUDE.md` and zero-token `.codereview.json` ignores. |
 | **`mobile-app-review`** | [`tools/mobile-app-review/SKILL.md`](tools/mobile-app-review/SKILL.md) + 17 `references/*.md` | `mobile-review-prep` | 360° Mobile App Review across Android, iOS, KMP/CMP & Swift-Android: engineering, security/store compliance, performance, UI/UX, component placement, iconography, product, marketing/analytics, UX psychology, a11y/RTL/Persian, chaos resilience, screen/sheet states/shimmers/paging, animations/jank/Skiko motion, local DB tables/migrations, release binary hardening (R8/iOS strip/dSYM), test suite / real-device QA gates, and cross-platform parity. |
 | **`phased-planning`** | [`tools/phased-plan/SKILL.md`](tools/phased-plan/SKILL.md) | `phased-plan` | Multi-layer & 50–100+ file features: bounded discovery with `Entry Anchors` + `Follow Pattern`, frozen contracts, horizontal mobile slicing, `Pre-Flight` & `Batch-First` execution. |
@@ -195,11 +197,11 @@ See **[`tools/README.md`](tools/README.md)** for full skill installation paths a
 
 | Directory | Documentation | Contents |
 | --- | --- | --- |
-| **`tools/`** | [`tools/README.md`](tools/README.md) | All 7 self-contained Python CLI utilities + 5 colocated Agent Skills + practice plan ([`tools/phased-plan/demo/`](tools/phased-plan/demo/README.md)). |
+| **`tools/`** | [`tools/README.md`](tools/README.md) | All 8 self-contained Python CLI utilities + 6 colocated Agent Skills + practice plan ([`tools/phased-plan/demo/`](tools/phased-plan/demo/README.md)). |
 | **`templates/`** | [`templates/README.md`](templates/README.md) | Drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/rules/` & `.claude/settings.json`, `.cursorignore`, `.cursorindexingignore`, `gitignore.fragment`, `.graphifyrc`, `.cursor/rules/*.mdc`, and `.agents/rules/verification.md`. |
 | **`integrations/`** | [`integrations/README.md`](integrations/README.md) | Optional third-party helpers & configs: [`context-mode/`](integrations/context-mode/README.md) (incl. synthetic Gradle log fixture), [`rtk/`](integrations/rtk/README.md), [`graphify/`](integrations/graphify/README.md), and [`ripgrep/`](integrations/ripgrep/README.md). |
 | **`docs/`** | [`docs/README.md`](docs/README.md) | **[User Guide (`GUIDE.md`)](docs/GUIDE.md)**, **[Output Gallery (`SHOWCASE.md`)](docs/SHOWCASE.md)** for all tools at a glance, token-math notes (`formula.txt`), optional `measurement.csv` template, and verification helper (`verify.sh`). |
-| **`tests/`** | [`tests/README.md`](tests/README.md) | Isolated offline verification suite (`check.py`, `handoff.py`, `rollout-demo.jsonl`) that never modifies your real sessions or configs. |
+| **`tests/`** | [`tests/README.md`](tests/README.md) | Isolated offline verification suite (`check.py`, `handoff.py`, `mobile_review.py`, `rgx.py`, `rollout-demo.jsonl`) that never modifies your real sessions or configs. |
 
 ---
 
@@ -207,7 +209,7 @@ See **[`tools/README.md`](tools/README.md)** for full skill installation paths a
 
 | Capability | Antigravity (App & CLI) | Claude Code (CLI) | Cursor | Codex |
 | --- | --- | --- | --- | --- |
-| **Core CLIs (`file-outline`, `phased-plan`, `code-review-prep`, `mobile-review-prep`)** | Full | Full | Full | Full |
+| **Core CLIs (`rgx`, `file-outline`, `phased-plan`, `code-review-prep`, `mobile-review-prep`)** | Full | Full | Full | Full |
 | **`session-monitor` telemetry** | Token + cache + spikes + MCPs | Exact token + cache read/write + streaming dedup + spikes + MCPs | Chars + observable events + SQLite steps | Exact token + window + reasoning |
 | **`step-budget-hook.py`** | `PreInvocation` (token + step) | `PostToolUse` (`systemMessage` + `additionalContext`, token + step) | `preToolUse` (`ask`/`deny`/`post`, step) | `PostToolUse` (token + step) |
 | **`session-handoff` workspace discovery** | `tool_calls` paths + `brain/*/task.md` | `cwd` + `sessionId` + `~/.claude/projects/<slug>/` | `~/.cursor/projects/<slug>/` + `workspaceUri` | `session_meta.cwd` / `turn_context.cwd` |
@@ -224,7 +226,7 @@ See **[`tools/README.md`](tools/README.md)** for full skill installation paths a
 git clone https://github.com/ariya-darvishi/ai-agent-toolkit.git
 cd ai-agent-toolkit
 
-# Install all 7 CLIs + 5 Skills for Antigravity and Cursor (default)
+# Install all 8 CLIs + 6 Skills for Antigravity and Cursor (default)
 ./install.sh
 
 # Include Claude Code CLI (or pass --clients all for Antigravity, Cursor, Codex & Claude Code)
@@ -238,7 +240,7 @@ cd ai-agent-toolkit
 ### Option 2 — Online One-Liner (No Clone Required)
 
 ```sh
-# Full toolkit (Antigravity + Cursor + Claude Code; optionally pin with --ref v1.1.0)
+# Full toolkit (Antigravity + Cursor + Claude Code; optionally pin with --ref v1.2.0)
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
   | sh -s -- --clients agy,cursor,claude
 
@@ -251,7 +253,7 @@ curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/mai
 
 ```sh
 export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
-command -v file-outline session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep
+command -v file-outline rgx session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep
 python3 tests/check.py
 ```
 
@@ -270,6 +272,7 @@ Merge the printed JSON entry into your client's hook configuration (for Claude C
 
 ## Quick CLI Switches Cheat Sheet
 
+- **`rgx`:** `-V`/`--version` · Subcommands: `files` (`ls`/`locate`), `find` (`grep`/`search`), `replace`, `rename`, `undo [TX_ID]`, `history` · Key flags: `--in PATH...`, `--home`, `--system`, `--spotlight`, `--package PKG`, `--with-importers`, `--module MOD`, `--name GLOB`, `--glob`, `--exclude`, `--ext`, `--type`, `--lines START:END`, `--skip-comments`, `--word`, `--regex`, `--preserve-case`, `--map OLD=NEW`, `--map-file FILE`, `--with-paths`, `--include-dirs`, `--apply`, `-i`/`--interactive`, `--max-files N`, `--allow-broad`, `--require-clean-git`, `--summary`, `--compact`, `--json`, `--pick`, `--open`, `--copy`, `--no-rg`, `--color`/`--no-color` ([full docs](tools/rgx/README.md))
 - **`file-outline`:** `<paths...>`, `-V`/`--version`, `--include-previews`, `--max-depth N`, `--ext .kt,.rs`, `--color`, `--no-color` ([full docs](tools/file-outline/README.md))
 - **`session-monitor`:** `-V`/`--version`, `--agent {auto,all,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--file PATH`, `--recent [N]`, `--today`, `--health`, `--pricing PATH`, `--price IN,CACHED,OUT`, `--by-model`, `--soft-tokens N`, `--hard-tokens N`, `--json`, `--color`/`--no-color` ([full docs](tools/session-monitor/README.md))
 - **`step-budget-hook.py`:** `-V`/`--version`, `--agent {cursor,agy,codex,claude}`, `--doctor`, `--reset`, `--soft N`, `--hard N`, `--soft-tokens N`, `--hard-tokens N`, `--critical-tokens N`, `--repeat-tokens N`, `--cooldown-steps N`, `--cursor-mode {ask,deny,post}`, `--color`/`--no-color` ([full docs](tools/step-budget/README.md))
@@ -291,11 +294,12 @@ ai-agent-toolkit/
 ├── install.sh                   # Unified installer (all modules, local clone OR curl | sh)
 ├── LICENSE                      # MIT License
 ├── .gitignore                   # Standard Git exclusions
-├── tools/                       # All 7 self-contained CLIs + 5 colocated Agent Skills
+├── tools/                       # All 8 self-contained CLIs + 6 colocated Agent Skills
 │   ├── code-review/             # SKILL.md + review-prep.py + 9 references + standalone install.sh + examples/
 │   ├── mobile-app-review/       # SKILL.md + mobile-review-prep.py + 17 references + standalone install.sh + examples/
 │   ├── file-outline/            # file-outline.py + install.sh + examples/
 │   ├── phased-plan/             # phased-plan.py + SKILL.md + demo/plans/ + install.sh + examples/
+│   ├── rgx/                     # rgx.py + SKILL.md + install.sh + examples/ (search + safe atomic rename/undo)
 │   ├── session-handoff/         # session-handoff.py + SKILL.md + install.sh + examples/
 │   ├── session-monitor/         # session-monitor.py + SKILL.md + pricing.example.json + install.sh + examples/
 │   └── step-budget/             # step-budget-hook.py + config.py + client hooks + resets + smoke-test.sh + examples/
@@ -309,7 +313,7 @@ ai-agent-toolkit/
 
 ## Privacy, Safety & License
 
-- **Local-only:** None of the six custom utilities make network calls or transmit transcripts/code externally.
+- **Local-only:** None of the eight custom utilities make network calls or transmit transcripts/code externally by default.
 - **Keep generated folders untracked:** Merge [`templates/gitignore.fragment`](templates/gitignore.fragment) into every target repo so `.handoffs/` and `graphify-out/` are never committed.
 - **Review before sharing:** Always inspect `session-handoff --dry-run` before saving or sharing; redaction of secrets is best-effort.
 - **License:** Released under the [MIT License](LICENSE).

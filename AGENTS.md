@@ -3,7 +3,7 @@
 Repository working agreement for coding agents and contributors (Antigravity, Claude Code, Cursor, and Codex) working on **`ai-agent-toolkit`**. *(Root `CLAUDE.md` imports this file via `@AGENTS.md`.)*
 
 ## Repository Map
-- **Self-Contained Tools & Skills (`tools/`):** `code-review/` (Python 3.9+ stdlib + 9 checklists), `mobile-app-review/` (Python 3.9+ stdlib + 17 modular checklists for Android/iOS/KMP/Swift-Android), `file-outline/`, `phased-plan/` (incl. `SKILL.md` + `demo/plans/`), `session-handoff/` (`SKILL.md`), `session-monitor/` (`SKILL.md`), `step-budget/` (Python 3.10+ stdlib)
+- **Self-Contained Tools & Skills (`tools/`):** `code-review/` (Python 3.9+ stdlib + 9 checklists), `mobile-app-review/` (Python 3.9+ stdlib + 17 modular checklists for Android/iOS/KMP/Swift-Android), `rgx/` (Python 3.9+ stdlib + `SKILL.md` — `rg`-backed file/content search & safe atomic rename/undo), `file-outline/`, `phased-plan/` (incl. `SKILL.md` + `demo/plans/`), `session-handoff/` (`SKILL.md`), `session-monitor/` (`SKILL.md`), `step-budget/` (Python 3.10+ stdlib)
 - **Project Templates (`templates/`):** Drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, `.agents/`, ignore files, `.graphifyrc`
 - **Optional Third-Party Integrations (`integrations/`):** `context-mode/` (incl. `fixtures/gradle-debug.log`), `rtk/`, `graphify/`, `ripgrep/`
 - **Docs & Output Gallery (`docs/`):** `GUIDE.md`, `SHOWCASE.md`, `formula.txt`, `measurement.csv`, `verify.sh`
@@ -16,6 +16,7 @@ Repository working agreement for coding agents and contributors (Antigravity, Cl
    - `step-budget-hook.py` must always fail open and never crash or block an editor session.
    - `install.sh` and `tools/code-review/install.sh` must never silently overwrite existing user configs or customized skills without explicit `--force` or a new `TOKEN_GUIDE_HOME`.
    - `session-handoff` must refuse to save inside a Git repo unless `.handoffs/` is gitignored and has zero tracked files.
+   - `rgx` must remain dry-run by default (0 bytes written without `--apply`), hard-block writes to OS/VCS/sensitive paths (`/`/`/System`/`/etc`/`~/.ssh`/`~/Library`/`.git`), verify SHA-256 on `undo`, and keep undo state outside Git repos.
    - Keep missing telemetry explicitly unknown (`n/a` / `null`) — never fabricate `0` or invent API prices.
 4. **Strict privacy & mock-only fixtures:** Never commit personal paths, usernames, real emails, real conversation IDs, credentials, or proprietary project names. All files under `tools/*/examples/`, `tools/phased-plan/demo/`, `integrations/*/examples/`, `integrations/*/fixtures/`, `docs/`, and `tests/fixtures/` must stay 100% synthetic/mock.
 5. **Narrow discovery & token hygiene:** Search first with `rg -n -F` / `rg --files -g` and `tools/file-outline/file-outline.py` before reading targeted line slices. Batch independent reads and checks in parallel.

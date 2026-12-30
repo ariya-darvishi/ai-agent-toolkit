@@ -25,7 +25,7 @@ All commands below assume your working directory is the repository root (`ai-age
 ### Prerequisites
 
 ```sh
-python3 --version   # Python 3.10+ for full suite (code-review-prep works on Python 3.9+)
+python3 --version   # Python 3.10+ for full suite (code-review-prep, mobile-review-prep & rgx work on Python 3.9+)
 git --version       # Required for Git diff/status inspection and offline tests
 ```
 
@@ -36,29 +36,29 @@ git --version       # Required for Git diff/status inspection and offline tests
 From a local clone:
 
 ```sh
-./install.sh                                      # All 7 CLIs + 5 Skills for Antigravity & Cursor
+./install.sh                                      # All 8 CLIs + 6 Skills for Antigravity & Cursor
 ./install.sh --clients agy,cursor,claude          # Include Claude Code CLI (`~/.claude/skills/`)
 ./install.sh --clients claude                     # Claude Code CLI only
 ./install.sh --clients all --force                # All 4 clients (Antigravity, Cursor, Codex & Claude Code)
 ./install.sh --only code-review --clients claude --force
 ```
 
-Or online via `curl | sh` (no clone required; optionally pin any release tag with `--ref v1.1.0`):
+Or online via `curl | sh` (no clone required; optionally pin any release tag with `--ref v1.2.0`):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
   | sh -s -- --clients agy,cursor,claude
 
 # Pin to a specific release tag:
-curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.1.0/install.sh \
-  | sh -s -- --ref v1.1.0 --clients agy,cursor,claude
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.2.0/install.sh \
+  | sh -s -- --ref v1.2.0 --clients agy,cursor,claude
 ```
 
 Add both bin directories to your shell `PATH` (persist in `~/.zshrc` or `~/.bashrc`) and verify:
 
 ```sh
 export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
-command -v file-outline session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep
+command -v file-outline rgx session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep
 ```
 
 ### Option B — Install Individual Modules Only
@@ -66,6 +66,8 @@ command -v file-outline session-monitor session-handoff phased-plan step-budget-
 Every utility is standalone and can be installed or run without the others:
 
 ```sh
+./install.sh --only rgx --clients cli             # Plain terminal only (0 tokens, no agent skills)
+./install.sh --only rgx --clients all             # CLI + Skill for Antigravity (App/CLI), Cursor, Claude Code & Codex
 ./install.sh --only file-outline
 ./install.sh --only session-monitor --clients agy,cursor,claude
 ./install.sh --only step-budget
@@ -91,6 +93,7 @@ Each module keeps its own full reference, CLI switches, environment variables, s
 
 | Module | Dedicated Manual | What Lives Inside |
 | --- | --- | --- |
+| **`rgx`** | [`tools/rgx/README.md`](../tools/rgx/README.md) | `rg`-backed file/content search anywhere on disk, 6-ecosystem `--package`/`--module` scoping, `--preserve-case`, `--map`, `--with-paths`, 6-layer safety gates & SHA-256 verified `undo` |
 | **`file-outline`** | [`tools/file-outline/README.md`](../tools/file-outline/README.md) | Outline-first + slice commands, supported extensions, switches & Kotlin demo |
 | **`session-monitor`** | [`tools/session-monitor/README.md`](../tools/session-monitor/README.md) | 5-client transcript paths, token/cache/MCP spike audits, pricing JSON & switches |
 | **`step-budget-hook.py`** | [`tools/step-budget/README.md`](../tools/step-budget/README.md) | 3-tier escalation ladder, 300K/1M context presets, client hook configs, `--doctor` & resets |
@@ -105,22 +108,22 @@ Each module keeps its own full reference, CLI switches, environment variables, s
 
 ## 3. Core Agent Skills (Ready-to-Use Prompts & Slash Commands)
 
-All five skills pair compact `SKILL.md` instructions with local zero-token CLI helpers (see [`tools/README.md`](../tools/README.md) for install paths per client):
+All six skills pair compact `SKILL.md` instructions with local zero-token CLI helpers (see [`tools/README.md`](../tools/README.md) for install paths per client):
 
 | Skill | Ready-to-Use Chat Prompt (or Claude Code Slash Command) |
 | --- | --- |
+| **`rgx`** | *"Use `rgx` (`--summary` / `--compact`) to locate [symbol/file], preview a scoped rename with dry-run first, and only apply once verified."* · Claude Code: `/rgx` |
 | **`phased-planning`** | *"Use `phased-planning` to plan [feature] across [repos]. Do not edit product code yet. Freeze contracts, Entry Anchors, Follow Pattern, verification commands, and list open questions."* · Claude Code: `/phased-planning` |
 | **`session-handoff`** | *"Use `session-handoff` to pause cleanly, preview with `session-handoff --dry-run`, save the checkpoint, and return the Resume Prompt."* · Claude Code: `/session-handoff` |
 | **`session-monitor`** | *"Use `session-monitor` on this session and advise whether to continue, `/compact`, or run `session-handoff`."* · Claude Code: `/session-monitor` |
 | **`code-review`** | *"Use `code-review` (standard / quick / deep security) to review this branch against `main`."* · Claude Code: `/code-review` |
-| **`mobile-app-review`** | *"Use `mobile-app-review` (`--mode full` or `--focus release-binary,testing-qa,motion`) to audit this mobile app."* · Claude Code: `/mobile-app-review` |
-| **`mobile-app-review`** | *"Use `mobile-app-review` (`full`, `design`, `release`, `parity`, or `--focus icons,components`) to audit this mobile app."* · Claude Code: `/mobile-app-review` |
+| **`mobile-app-review`** | *"Use `mobile-app-review` (`--mode full`, `design`, `release`, `parity`, or `--focus release-binary,testing-qa,motion`) to audit this mobile app."* · Claude Code: `/mobile-app-review` |
 
 ---
 
 ## 4. End-to-End Daily Engineering Lifecycle
 
-1. **Discover narrowly:** Use `rg -n -F` / `rg --files -g` + [`file-outline`](../tools/file-outline/README.md) + line slices for known targets; use `graphify query` for unfamiliar cross-module flows.
+1. **Discover & refactor narrowly:** Use [`rgx`](../tools/rgx/README.md) (`rgx files`, `rgx find --summary/--compact`, dry-run `rgx rename --preserve-case` + `rgx undo`) and [`file-outline`](../tools/file-outline/README.md) + line slices for known targets; use `graphify query` for unfamiliar cross-module flows.
 2. **Plan anything >5 files:** Run `phased-plan init` (using `--phase-repos` for multi-repo work so **1 phase = 1 repo**, with short role suffixes like `phase-01-backend.md` by default or `--phase-naming full|none`), invoke the `phased-planning` skill to freeze contracts + `Entry Anchors` + `Follow Pattern`, validate `phased-plan check` (`STRUCTURE OK`), and execute **one phase per fresh session** via `phased-plan next --copy`.
 3. **Keep terminal noise small:** Filter everyday Git/test output with [`RTK`](../integrations/rtk/README.md); sanitize and index huge build logs via [`Context Mode MCP`](../integrations/context-mode/README.md).
 4. **Watch context health:** Rely on [`step-budget-hook.py`](../tools/step-budget/README.md) 3-tier alerts or run [`session-monitor`](../tools/session-monitor/README.md) on demand:

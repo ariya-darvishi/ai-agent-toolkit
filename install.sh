@@ -1,5 +1,5 @@
 #!/bin/sh
-# Unified installer for AI Agent Toolkit (7 zero-dependency CLIs + 5 Agent Skills).
+# Unified installer for AI Agent Toolkit (8 zero-dependency CLIs + 6 Agent Skills).
 # Works BOTH from a local clone (`./install.sh`) AND online (`curl -fsSL ... | sh -s -- --repo OWNER/ai-agent-toolkit`).
 set -eu
 
@@ -17,7 +17,7 @@ Options:
   --only MODULE         What to install:
                           all (default), core, clis, skills,
                           code-review, mobile-app-review, file-outline, phased-plan,
-                          session-handoff, session-monitor, step-budget
+                          rgx, session-handoff, session-monitor, step-budget
   --clients LIST        Space- or comma-separated clients: cli, agy, cursor, codex, claude, all (default: "agy cursor")
   -f, --force           Overwrite existing CLI or skill installations (default: safe non-overwrite)
   --repo OWNER/REPO     GitHub repo for online (curl | sh) installs (or set $AI_TOOLKIT_REPO)
@@ -31,18 +31,18 @@ Environment overrides:
   CLAUDE_CONFIG_DIR     Claude Code config dir (default: ~/.claude)
 
 Examples:
-  # Local clone: install all 7 CLIs + 5 Skills for Antigravity, Cursor, and Claude Code
+  # Local clone: install all 8 CLIs + 6 Skills for Antigravity, Cursor, and Claude Code
   ./install.sh --clients agy,cursor,claude
 
   # Local clone: install only one tool (CLI + its skill if applicable)
   ./install.sh --only code-review --clients all --force
   ./install.sh --only session-handoff --clients claude
 
-  # Online one-liner install (no clone required; optionally pin a release tag with --ref v1.1.0)
+  # Online one-liner install (no clone required; optionally pin a release tag with --ref v1.2.0)
   curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
     | sh -s -- --clients agy,cursor,claude
-  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.1.0/install.sh \
-    | sh -s -- --ref v1.1.0 --clients agy,cursor,claude
+  curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/v1.2.0/install.sh \
+    | sh -s -- --ref v1.2.0 --clients agy,cursor,claude
 EOF
 }
 
@@ -69,7 +69,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$ONLY" in
-  all|core|clis|skills|code-review|mobile-app-review|file-outline|phased-plan|session-handoff|session-monitor|step-budget) ;;
+  all|core|clis|skills|code-review|mobile-app-review|file-outline|phased-plan|rgx|session-handoff|session-monitor|step-budget) ;;
   *) echo "Invalid --only value: $ONLY (run with --help for choices)" >&2; exit 1 ;;
 esac
 
@@ -141,7 +141,11 @@ CR_BIN="${CODE_REVIEW_BIN_DIR:-$HOME/.local/bin}"
 
 install_core_clis() {
   case "$CORE_BIN" in /*) ;; *) echo "Use an absolute TOKEN_GUIDE_HOME directory" >&2; exit 1 ;; esac
-  python3 -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required for core CLIs"'
+  if [ "$#" -eq 1 ] && [ "$1" = "rgx" ]; then
+    python3 -c 'import sys; assert sys.version_info >= (3, 9), "Python 3.9+ required for rgx"'
+  else
+    python3 -c 'import sys; assert sys.version_info >= (3, 10), "Python 3.10+ required for core CLIs"'
+  fi
   umask 077
   mkdir -p "$CORE_BIN"
   if [ "$FORCE" -ne 1 ]; then
@@ -248,11 +252,12 @@ install_mobile_app_review() {
 
 case "$ONLY" in
   all)
-    echo "==> Installing 5 core CLIs (file-outline, session-monitor, step-budget-hook.py, session-handoff, phased-plan)..."
-    install_core_clis session-monitor session-handoff phased-plan file-outline step-budget-hook.py
-    echo "==> Installing 3 core workflow skills (phased-planning, session-handoff, session-monitor)..."
+    echo "==> Installing 6 core CLIs (file-outline, rgx, session-monitor, step-budget-hook.py, session-handoff, phased-plan)..."
+    install_core_clis session-monitor session-handoff phased-plan file-outline rgx step-budget-hook.py
+    echo "==> Installing 4 core workflow skills (phased-planning, rgx, session-handoff, session-monitor)..."
     install_core_skills \
       "phased-planning:tools/phased-plan/SKILL.md" \
+      "rgx:tools/rgx/SKILL.md" \
       "session-handoff:tools/session-handoff/SKILL.md" \
       "session-monitor:tools/session-monitor/SKILL.md"
     echo "==> Installing code-review skill & code-review-prep CLI..."
@@ -261,17 +266,18 @@ case "$ONLY" in
     install_mobile_app_review
     ;;
   core)
-    echo "==> Installing 5 core CLIs..."
-    install_core_clis session-monitor session-handoff phased-plan file-outline step-budget-hook.py
-    echo "==> Installing 3 core workflow skills..."
+    echo "==> Installing 6 core CLIs..."
+    install_core_clis session-monitor session-handoff phased-plan file-outline rgx step-budget-hook.py
+    echo "==> Installing 4 core workflow skills..."
     install_core_skills \
       "phased-planning:tools/phased-plan/SKILL.md" \
+      "rgx:tools/rgx/SKILL.md" \
       "session-handoff:tools/session-handoff/SKILL.md" \
       "session-monitor:tools/session-monitor/SKILL.md"
     ;;
   clis)
-    echo "==> Installing all 7 CLIs..."
-    install_core_clis session-monitor session-handoff phased-plan file-outline step-budget-hook.py
+    echo "==> Installing all 8 CLIs..."
+    install_core_clis session-monitor session-handoff phased-plan file-outline rgx step-budget-hook.py
     # Install code-review-prep CLI via code-review installer (skills skipped only in pure CLI mode -> copy binary directly)
     python3 -c 'import sys; assert sys.version_info >= (3, 9), "Python 3.9+ required"'
     mkdir -p "$CR_BIN"
@@ -296,9 +302,10 @@ case "$ONLY" in
     fi
     ;;
   skills)
-    echo "==> Installing 5 Agent Skills (phased-planning, session-handoff, session-monitor, code-review, mobile-app-review)..."
+    echo "==> Installing 6 Agent Skills (phased-planning, rgx, session-handoff, session-monitor, code-review, mobile-app-review)..."
     install_core_skills \
       "phased-planning:tools/phased-plan/SKILL.md" \
+      "rgx:tools/rgx/SKILL.md" \
       "session-handoff:tools/session-handoff/SKILL.md" \
       "session-monitor:tools/session-monitor/SKILL.md"
     install_code_review
@@ -320,6 +327,10 @@ case "$ONLY" in
     install_core_clis phased-plan
     install_core_skills "phased-planning:tools/phased-plan/SKILL.md"
     ;;
+  rgx)
+    install_core_clis rgx
+    install_core_skills "rgx:tools/rgx/SKILL.md"
+    ;;
   session-handoff)
     install_core_clis session-handoff
     install_core_skills "session-handoff:tools/session-handoff/SKILL.md"
@@ -334,4 +345,4 @@ echo ""
 echo "Done! Add installed CLI paths to your shell profile (~/.zshrc or ~/.bashrc):"
 echo "  export PATH=\"${CORE_BIN}:${CR_BIN}:\$PATH\""
 echo "Verify with:"
-echo "  command -v file-outline session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep"
+echo "  command -v file-outline rgx session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep"
