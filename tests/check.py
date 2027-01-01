@@ -314,9 +314,9 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     write(sessions/("rollout-copy-"+sid+".jsonl"),[metadata(project)])
     handoff("--sid",sid,"--dry-run",fail=True)
     print("OK  Git paths, session identity, workspace match, exclusions, private handoff and explicit sync")
-    # Code Review Prep v1.3.0: --version, --doctor, opt-in --run-tools, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
+    # Code Review Prep v1.3.1: --version, --doctor, opt-in --run-tools, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
     cr_script=ROOT/"tools/code-review/scripts/review-prep.py"
-    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.3.0"
+    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.3.1"
     cr_doc=json.loads(run(PY,cr_script,"--doctor","--json"))
     assert cr_doc["totalRunners"]==3 and len(cr_doc["tools"])>=7
     cr_repo=home/"cr-demo"
@@ -413,7 +413,69 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     if shutil.which("gitleaks"):
         gl_res=json.loads(run(PY,cr_script,"--dir",cr_repo,"--files","--paths","src/refunds.ts","--run-tools","gitleaks","--offline","--json"))
         assert "gitleaks" in gl_res["externalAnalysis"].get("executedTools",[])
-    print("OK  code-review-prep v1.3.0 (--version, --doctor, --run-tools, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
+    print("OK  code-review-prep v1.3.1 (--version, --doctor, --run-tools, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
+    # Code Review Prep v1.3.1: resolve missing --base refs in disposable Git repos
+    base_repo=home/"base-fallback-demo"
+    base_repo.mkdir()
+    def bg(*args):
+        return run("git","-c","user.name=Demo","-c","user.email=demo@example.invalid",
+                   "-c","commit.gpgsign=false","-c","core.hooksPath=/dev/null",*args,cwd=base_repo)
+    def prep(*args):
+        return run(PY,cr_script,"--dir",base_repo,*args)
+    def prep_json(*args):
+        return json.loads(prep(*args,"--json"))
+    bg("init","-q")
+    bg("symbolic-ref","HEAD","refs/heads/trunk")
+    (base_repo/"first.py").write_text("first = 1\n",encoding="utf-8")
+    bg("add","first.py"); bg("commit","-qm","initial")
+    bg("tag","initial")
+    (base_repo/"second.py").write_text("second = 2\n",encoding="utf-8")
+    bg("add","second.py"); bg("commit","-qm","second")
+
+    def base_error(*args):
+        p=subprocess.run([str(PY),str(cr_script),"--dir",str(base_repo),"--base","main",*args],
+                         cwd=ROOT,env=env,capture_output=True,text=True,timeout=30)
+        assert p.returncode!=0 and "Traceback" not in p.stderr, (p.returncode,p.stdout,p.stderr)
+        assert "base 'main' not found" in p.stderr
+        assert "tried: main, origin/main, master, dev" in p.stderr, p.stderr
+        assert not p.stdout
+    base_error(); base_error("--json")
+    # --staged ignores --base, as before.
+    assert "baseNotice" not in prep_json("--staged","--base","main")
+
+    def expect_fallback(expected):
+        data=prep_json("--base","main")
+        assert data["base"]==expected and data["baseResolvedFrom"]=="main", data
+        notice=f"base 'main' not found → using '{expected}'"
+        assert data["baseNotice"]==notice, data
+        direct=prep_json("--base",expected)
+        for key in ("base","baseResolvedFrom","baseNotice"):
+            assert key not in direct
+            data.pop(key)
+        assert data==direct
+        human=prep("--base","main","--no-color")
+        assert notice in "\n".join(human.splitlines()[:5]), human
+
+    bg("branch","dev","initial")
+    expect_fallback("dev")
+    bg("branch","master")
+    expect_fallback("master")
+    bg("update-ref","refs/remotes/origin/trunk","initial")
+    bg("symbolic-ref","refs/remotes/origin/HEAD","refs/remotes/origin/trunk")
+    expect_fallback("origin/trunk")
+    bg("update-ref","refs/remotes/origin/main","HEAD")
+    expect_fallback("origin/main")
+
+    # An existing base always wins and produces no fallback metadata or notice.
+    bg("branch","main","initial")
+    existing=prep_json("--base","main")
+    assert {c["path"] for c in existing["changedFiles"]}=={"second.py"}, existing
+    assert not any(k in existing for k in ("base","baseResolvedFrom","baseNotice"))
+    assert "not found → using" not in prep("--base","main","--no-color")
+    assert prep_json("--base","HEAD~1")==existing
+    assert "baseNotice" not in prep_json()
+    print("OK  code-review-prep base resolution (existing base, fallback order, unresolved error)")
+
     print(run(PY,"tests/handoff.py").strip())
     print(run(PY,"tests/mobile_review.py").strip())
     print(run(PY,"tests/rgx.py").strip())

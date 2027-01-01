@@ -12,9 +12,10 @@ Modes: **`quick`** (P0/P1 & security only; skips `--score` and Quality Breakdown
 
 Run the local zero-token helper first (works on branch diffs, staged/unstaged, untracked files, or standalone files outside Git):
 ```sh
-code-review-prep --base main
+code-review-prep             # uncommitted work: staged + unstaged + untracked vs HEAD (default)
+code-review-prep --base <b>  # branch/PR only; <b> = the repo's integration branch (check `git branch -a`; often not `main`)
 ```
-*(Or `--staged`, `--unstaged`, `--files --paths <files...>`. Fallback if unavailable: `git diff --stat && git status --short`.)*
+*(Or `--staged`, `--unstaged`, `--files --paths <files...>`. If prep errors (e.g. unknown base), fix the flags and rerun, and note the error in Scope. Fall back to `git diff --stat && git status --short` only if the tool is not installed.)*
 - **Metadata/lockfile-only diff:** Short-circuit with a concise skip note unless a dependency audit was requested.
 - **Large diffs (`L`/`XL`):** Review strictly in risk order: **Security & `removed_guard` → SQL Migrations & Contracts → Domain/Concurrency → UI/Tests**.
 - **Renamed files & deleted guards:** Never report unchanged lines in renamed files; DO inspect every `[removed_guard]` hit (deleted auth, RBAC, signature, CSRF, or transaction checks).

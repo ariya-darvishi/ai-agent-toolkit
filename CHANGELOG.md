@@ -14,7 +14,7 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.3.0` | `v1.3.0` | `./install.sh --help` |
-| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.3.0` | `code-review/v1.3.0` | `code-review-prep --version` |
+| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.3.1` | `code-review/v1.3.1` | `code-review-prep --version` |
 | [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.3.1` | `mobile-app-review/v1.3.1` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.1.0` | `file-outline/v1.1.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.2.0` | `phased-plan/v1.2.0` | `phased-plan --version` |
@@ -24,6 +24,12 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | [`step-budget`](tools/step-budget/README.md) | `1.1.0` | `step-budget/v1.1.0` | `step-budget-hook.py --version` |
 
 ---
+
+## `[code-review/v1.3.1]` — 2027-01-01
+
+### Fixed
+- **Missing base refs:** When `--base` does not exist, `code-review-prep` now tries `origin/<REF>`, the default branch of `origin`, `master`, and `dev`, reporting the fallback in terminal and JSON output. It exits with an error listing the attempted refs if none exists.
+- **Review instructions:** The skill and docs now direct reviewers to run `code-review-prep` without flags for uncommitted work, use `--base` only for branch/PR reviews, and report pre-scan errors instead of silently skipping the pre-scan.
 
 ## `[v1.3.0]` — 2026-12-30 (Suite Release)
 

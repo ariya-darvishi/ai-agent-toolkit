@@ -130,7 +130,7 @@ All six skills pair compact `SKILL.md` instructions with local zero-token CLI he
    - Under warning (`<80K`) → continue.
    - Orange warning (`110K–176K`) with a small remaining step → `/compact` (Antigravity/Claude Code/Codex) or `/summarize` (Cursor).
    - Red warning (`>176K`), phase boundary, model switch, or quota limit → `session-handoff --pick --emergency --copy` (0 tokens) and open a fresh session (or run `/clear` in Claude Code before pasting the Resume Prompt).
-5. **Pre-merge audit:** Run `code-review-prep --base main` (0 tokens) and invoke [`code-review`](../tools/code-review/README.md) (or `/code-review` in Claude Code) in a fresh read-only session before merging.
+5. **Pre-merge audit:** Run `code-review-prep` with no flags for uncommitted work, or `code-review-prep --base <your default branch>` for a branch (0 tokens), and invoke [`code-review`](../tools/code-review/README.md) (or `/code-review` in Claude Code) in a fresh read-only session before merging.
 
 ---
 

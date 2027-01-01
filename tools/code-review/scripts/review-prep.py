@@ -4,7 +4,7 @@
 Uses Python standard library only (Python 3.9+). Never modifies repo files or calls any AI model.
 """
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 import argparse
 import base64
@@ -730,6 +730,38 @@ def triage_files_direct(root_dir, paths=(), cfg=None):
     }
 
 
+def resolve_base(repo, base):
+    """Return an existing base ref and a notice when a fallback was needed."""
+    def exists(ref):
+        if not ref or ref.startswith("-"):
+            return False
+        ok, _, _ = run_git(repo, "rev-parse", "--verify", "--quiet", ref)
+        return ok
+
+    if exists(base):
+        return base, None
+
+    candidates = ["origin/" + base]
+    ok, out, _ = run_git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    if ok and out.strip():
+        default = out.strip()
+        prefix = "refs/remotes/"
+        candidates.append(default[len(prefix):] if default.startswith(prefix) else default)
+    candidates.extend(["master", "dev"])
+
+    tried = [base]
+    for candidate in candidates:
+        if candidate in tried:
+            continue
+        tried.append(candidate)
+        if exists(candidate):
+            return candidate, f"base '{base}' not found → using '{candidate}'"
+    raise SystemExit(
+        f"base '{base}' not found; tried: " + ", ".join(tried)
+        + ". Pass an existing ref with --base <ref>, or omit --base to review uncommitted work."
+    )
+
+
 def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_mode=False, config_path=None, no_config=False):
     root_path = Path(repo).resolve()
     cfg = load_project_config(root_path, config_path=config_path, disabled=no_config)
@@ -746,6 +778,10 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
 
     diff_args = ["diff", "--unified=0", "-M"]
     stat_args = ["diff", "--name-status", "-M"]
+    requested_base = base
+    base_notice = None
+    if base and not staged:
+        base, base_notice = resolve_base(repo, base)
     if staged:
         diff_args.append("--cached")
         stat_args.append("--cached")
@@ -828,7 +864,7 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
     all_paths = [c["path"] for c in changed] + untracked
     metadata_only = bool(all_paths) and all(METADATA_ONLY_FILES.search(p) for p in all_paths)
 
-    return {
+    data = {
         "mode": "git",
         "repo": str(root_path),
         "changedCount": len(changed),
@@ -857,6 +893,9 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
         "prescanHitsCount": len(hits),
         "prescanHits": hits[:40],
     }
+    if base_notice:
+        data.update({"base": base, "baseResolvedFrom": requested_base, "baseNotice": base_notice})
+    return data
 
 
 # --- Optional External Static Analysis (SARIF 2.1.0 + Opt-In SonarQube REST API) ---
@@ -1503,6 +1542,8 @@ def render_triage_card(data, st):
     agents_s = st.green("✓") if data["hasAgentsMd"] else st.gray("○")
     claude_s = st.green("✓") if data.get("hasClaudeMd") else st.gray("○")
     print(card_row("Target", f"{st.white(Path(data['repo']).name)}  {st.dim('(.codereview.md:')} {cr_md_s} {st.dim('· AGENTS.md:')} {agents_s} {st.dim('· CLAUDE.md:')} {claude_s}{st.dim(')')}", st))
+    if data.get("baseNotice"):
+        print(card_row("Base", st.yellow(f"⚠ {data['baseNotice']}"), st))
     if data.get("configPresent"):
         if data.get("configWarning"):
             print(card_row("Config", st.yellow(f"⚠ {data['configWarning']}"), st))
@@ -1662,7 +1703,7 @@ def main():
     p = argparse.ArgumentParser(description="Zero-token code-review triage, pre-scanner, and deterministic quality grader.")
     p.add_argument("-V", "--version", action="version", version=f"code-review-prep {__version__}")
     p.add_argument("--dir", default=".", help="Target repository or directory (default: .)")
-    p.add_argument("--base", help="Base ref for branch diff (e.g. main, origin/main)")
+    p.add_argument("--base", help="Base ref for branch diff (e.g. main, origin/main); if missing, falls back to origin/<base>, the origin default branch, master, or dev")
     p.add_argument("--staged", action="store_true", help="Inspect staged changes only")
     p.add_argument("--unstaged", action="store_true", help="Inspect unstaged changes only")
     p.add_argument("--files", action="store_true", help="Scan files/paths directly without requiring a Git diff")

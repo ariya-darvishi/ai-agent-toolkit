@@ -203,7 +203,7 @@ The skill automatically matches the language of your prompt (English, Persian, e
 Run `code-review-prep` directly from your terminal **without consuming any AI tokens** to inspect diff scope, PR size (`S/M/L/XL`), removed security guards (`removed_guard`), and high-signal traps:
 
 ```sh
-code-review-prep                                         # Auto-detect working tree (+ untracked) or HEAD~1..HEAD
+code-review-prep                                         # Uncommitted work vs HEAD (default); clean tree: HEAD~1..HEAD
 code-review-prep --base main                             # Branch changes vs main (with rename detection -M)
 code-review-prep --staged                                # Staged changes only
 code-review-prep --files --paths src/auth/ migrations/   # Audit files/folders directly (works outside Git!)
@@ -223,7 +223,7 @@ code-review-prep [options]
 | `-h`, `--help` | — | Show help message and exit. |
 | `-V`, `--version` | — | Print `code-review-prep` version and exit. |
 | `--dir DIR` | Path (default: `.`) | Target Git repository or directory (gracefully falls back to direct file mode outside Git). |
-| `--base REF` | Git ref (e.g. `main`, `origin/main`) | Diff branch changes using `<REF>...HEAD` (with rename detection `-M`). |
+| `--base REF` | Git ref (e.g. `main`, `origin/main`) | Diff branch changes using `<REF>...HEAD` (with rename detection `-M`). If `REF` does not exist, tries `origin/<REF>`, the default branch of `origin` (`refs/remotes/origin/HEAD`), `master`, then `dev`, in that order. The chosen fallback is shown in the terminal output and in `--json` as `base`, `baseResolvedFrom`, and `baseNotice`. Exits non-zero if none exists. |
 | `--staged` | Flag | Inspect staged changes only (`git diff --cached`). |
 | `--unstaged` | Flag | Inspect unstaged working-tree changes only. |
 | `--files` | Flag | Scan files/directories directly without requiring a Git diff. |
