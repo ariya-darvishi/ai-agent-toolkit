@@ -1,0 +1,32 @@
+{
+  "architecture": "zero-dep-cli-monorepo",
+  "ignorePaths": [
+    "tests/fixtures/**",
+    "tools/*/examples/**",
+    "tools/phased-plan/demo/**",
+    "integrations/*/fixtures/**",
+    "integrations/*/examples/**"
+  ],
+  "customScans": [
+    {
+      "id": "shell_true_exec",
+      "pattern": "shell\\s*=\\s*True",
+      "paths": [
+        "tools/**/*.py"
+      ],
+      "security": true,
+      "note": "Avoid shell=True with dynamic input to prevent shell injection."
+    },
+    {
+      "id": "personal_abs_path",
+      "pattern": "/Users/(?!you|alice|bob|example|user)[A-Za-z0-9._-]+",
+      "paths": [
+        "tools/**",
+        "docs/**",
+        "templates/**"
+      ],
+      "security": true,
+      "note": "Never commit personal absolute paths per docs/adr/0003-mock-only-fixtures-and-privacy.md."
+    }
+  ]
+}
