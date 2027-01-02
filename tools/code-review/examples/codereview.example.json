@@ -11,5 +11,25 @@
   "ignoreSecuritySignals": [
     "fixtures/**"
   ],
-  "extraRefs": []
+  "extraRefs": [],
+  "customScans": [
+    {
+      "id": "tx_begin_timeout",
+      "pattern": "pool\\.begin\\(\\)",
+      "paths": [
+        "crates/infrastructure/src/**"
+      ],
+      "security": true,
+      "note": "Verify SET LOCAL lock_timeout and write audit rows in the same transaction."
+    },
+    {
+      "id": "raw_map_err_db",
+      "pattern": "map_err\\(db\\)",
+      "paths": [
+        "crates/infrastructure/src/pg_*.rs"
+      ],
+      "security": false,
+      "note": "Verify lock/deadlock errors (55P03/40P01) map to the retryable 503 error contract."
+    }
+  ]
 }
