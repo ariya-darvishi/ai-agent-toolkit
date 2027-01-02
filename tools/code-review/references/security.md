@@ -21,6 +21,10 @@ Load when the diff touches auth, sessions, RBAC, APIs, SQL/DB, webhooks, billing
 - **Server-authoritative math:** Prices, discounts, tax, revenue shares, entitlements, and quota checks MUST be computed strictly server-side — never accept `price`, `total`, `discount`, `isPro`, or `role` from clients.
 - **Exact integer arithmetic:** Money/credits/shares must use integer minor units/micros (`i64`/`BigInt`/`Decimal`), never binary `float`/`double`. Check overflow and rounding direction.
 - **Idempotency & Race Conditions (TOCTOU):** Payment, refund, credit debit, promo redemption, and payout mutations MUST use DB transactions + unique idempotency keys or atomic conditional updates (`UPDATE ... WHERE balance >= $1`) — never check-then-act outside a lock/transaction.
+- **Retry, Recovery & One-Time Token Contracts:** Whenever a diff adds or documents retryable responses (`503`, `LOCK_RETRY`, "retry the same request") or recovery branches (`is_*_retry`), trace the **entire** retry path from handler entry through auth/replay checks, DB/cache writes, audit logs, and reconcilers:
+  - Open and verify one-time token/JTI/nonce checks (`verify()`, `claim_jti`, `set_nx`) to confirm a retried request is not blocked by a JTI consumed before the retry branch or before a rolled-back DB lock timeout.
+  - Check both pre-commit and post-commit failure windows: ensure retries neither duplicate nor silently skip required audit/ledger rows.
+  - Verify `lock_timeout`, retryable error mapping, and OpenAPI/contract docs are applied consistently across all sibling write endpoints.
 - **Webhook verification:** Verify HMAC/Ed25519 signatures using **constant-time comparison** over the **raw request body**, enforce timestamp replay windows, and deduplicate event IDs.
 
 ## Cryptography & Session Hygiene

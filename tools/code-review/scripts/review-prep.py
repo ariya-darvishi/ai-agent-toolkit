@@ -4,7 +4,7 @@
 Uses Python standard library only (Python 3.9+). Never modifies repo files or calls any AI model.
 """
 
-__version__ = "1.3.1"
+__version__ = "1.4.0"
 
 import argparse
 import base64
@@ -151,6 +151,53 @@ HASH_COMMENT_EXTS = {".py", ".yml", ".yaml", ".sh", ".toml", ".tf", ".conf"}
 HASH_COMMENT_NAMES = {"Dockerfile", "nginx.conf"}
 MAX_SCAN_FILE_BYTES = 512 * 1024
 MAX_WALK_FILES = 200
+MAX_JSON_PRESCAN_HITS = 500
+MAX_CALLER_SYMBOLS = 12
+MAX_CALLER_FILES = 6
+MAX_EXTERNAL_CALLER_NOISE = 40
+MAX_CALLEE_SYMBOLS = 12
+MAX_CALLEE_RESULTS = 10
+MAX_CUSTOM_SCANS = 30
+
+CALLEE_CALL_RE = re.compile(r"(?:\bself\.[a-zA-Z_][a-zA-Z0-9_]*\.|\b[a-zA-Z_][a-zA-Z0-9_]*\.)?([a-zA-Z_][a-zA-Z0-9_]{3,})\s*\(")
+HIGH_SIGNAL_CALLEE_RE = re.compile(
+    r"(?i)(?:verify|claim|set_nx|settle|refund|claw|debit|credit|apply|acquire|lock|post_entries|"
+    r"record_|cancel_|freeze_|revoke|validate|check_|auth|consume|reconcile|execute|sign|encrypt|decrypt|jti|nonce|token)"
+)
+GENERIC_CALLEES = {
+    "unwrap", "expect", "clone", "format", "to_string", "to_owned", "push", "insert", "remove",
+    "get", "set", "len", "is_empty", "ok", "err", "map", "map_err", "and_then", "unwrap_or",
+    "unwrap_or_else", "bind", "query", "execute", "fetch_one", "fetch_all", "fetch_optional",
+    "begin", "commit", "rollback", "into", "from", "as_str", "as_deref", "as_ref", "trim",
+    "split", "join", "append", "entry", "json", "debug", "info", "warn", "error", "trace",
+    "require", "matches", "Some", "None", "Ok", "Err", "vec", "println", "eprintln", "assert",
+    "assert_eq", "assert_ne", "String", "Path", "PathBuf", "Result", "Option", "HashMap", "HashSet",
+    "filter", "collect", "iter", "into_iter", "enumerate", "contains", "starts_with", "ends_with",
+    "replace", "chars", "bytes", "parse", "write", "read", "open", "close", "sleep", "spawn",
+    "print", "range", "list", "dict", "tuple", "bool", "str", "int", "float", "isinstance",
+    "super", "require_human_crm", "saturating_add", "saturating_sub", "checked_add", "checked_sub",
+}
+
+RETRY_SIGNAL_RE = re.compile(
+    r"""(?i)(?:\b503\b|LOCK_RETRY|\bretry\b[^.\n]{0,40}\bsame\s+request\b|\bis_[a-z0-9_]*retry\b|"""
+    r"""\block_timeout\b|\bidempotenc|\bset_nx\b|\bclaim_jti\b|\bFOR\s+UPDATE\b)"""
+)
+
+SYMBOL_DEF_RES = (
+    re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*[<(]"),
+    re.compile(r"^\s*(?:async\s+)?def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\("),
+    re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*[<(]"),
+    re.compile(r"^\s*func\s+(?:\([^)]+\)\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*[(\[]"),
+    re.compile(r"^\s*(?:(?:public|private|internal|protected|override|suspend|inline|open|final)\s+)*fun\s+(?:<[^>]+>\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\("),
+    re.compile(r"^\s*(?:(?:public|private|internal|protected|static|async|virtual|override|sealed)\s+)+(?:[A-Za-z0-9_<>,?.\[\]]+\s+)+([A-Za-z_][A-Za-z0-9_]*)\s*\("),
+)
+
+GENERIC_SYMBOLS = {
+    "main", "init", "build", "create", "update", "delete", "remove", "fetch", "parse",
+    "format", "render", "handle", "process", "execute", "apply", "check", "verify",
+    "validate", "close", "reset", "clear", "start", "clone", "default", "value", "error",
+    "toString", "equals", "hashCode", "compareTo", "constructor", "setup", "teardown",
+}
 
 # --- Deterministic Pre-Scan Patterns (high-signal, low-noise) ---
 
@@ -433,6 +480,7 @@ def load_project_config(root, config_path=None, disabled=False):
         "ignoreScans": set(),
         "ignoreSecuritySignals": [],
         "extraRefs": [],
+        "customScans": [],
         "sonar": {},
         "warning": None,
     }
@@ -479,6 +527,31 @@ def load_project_config(root, config_path=None, disabled=False):
         if isinstance(sonar_raw.get("newCodeOnly"), bool):
             sonar_cfg["newCodeOnly"] = sonar_raw["newCodeOnly"]
         cfg["sonar"] = sonar_cfg
+    if isinstance(raw.get("customScans"), list):
+        bad_custom = []
+        for idx, item in enumerate(raw["customScans"][:MAX_CUSTOM_SCANS]):
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("id") or f"custom_{idx + 1}").strip()
+            pat = item.get("pattern")
+            if not isinstance(pat, str) or not pat.strip():
+                continue
+            try:
+                rx = re.compile(pat)
+            except re.error as exc:
+                bad_custom.append(f"{cid}: {exc}")
+                continue
+            cpaths = [str(x).strip() for x in (item.get("paths") or []) if isinstance(x, str) and x.strip()]
+            note = str(item.get("note") or "").strip()[:80]
+            cfg["customScans"].append({
+                "id": cid,
+                "rx": rx,
+                "paths": cpaths,
+                "security": bool(item.get("security", False)),
+                "note": note,
+            })
+        if bad_custom and not cfg["warning"]:
+            cfg["warning"] = f"Skipped invalid customScans regex: {bad_custom[0]}"
     return cfg
 
 
@@ -514,7 +587,7 @@ def strip_line_comment(code, rel):
     return code
 
 
-def scan_code_line(cur_file, line_no, code, hits, security_signal_files, ignore_scans=(), ignore_sec_paths=()):
+def scan_code_line(cur_file, line_no, code, hits, security_signal_files, ignore_scans=(), ignore_sec_paths=(), custom_scans=()):
     is_test = bool(TEST_PATH_RE.search(cur_file))
     if SECURITY_PATH_RE.search(cur_file) and not matches_any_glob(cur_file, ignore_sec_paths):
         security_signal_files.add(cur_file)
@@ -537,9 +610,22 @@ def scan_code_line(cur_file, line_no, code, hits, security_signal_files, ignore_
                 if any(m in tag for m in SECURITY_HIT_MARKERS):
                     security_signal_files.add(cur_file)
                 hits.append({"file": cur_file, "line": line_no, "scan": tag, "is_test": is_test, "snippet": code.strip()[:120]})
+    for rule in custom_scans:
+        tag = rule["id"]
+        if tag in ignore_scans:
+            continue
+        if rule["paths"] and not matches_any_glob(cur_file, rule["paths"]):
+            continue
+        if rule["rx"].search(stripped):
+            if rule["security"] and not matches_any_glob(cur_file, ignore_sec_paths):
+                security_signal_files.add(cur_file)
+            snip = code.strip()[:90]
+            if rule["note"]:
+                snip = f"{snip}  ({rule['note']})"
+            hits.append({"file": cur_file, "line": line_no, "scan": f"custom:{tag}", "is_test": is_test, "snippet": snip[:140]})
 
 
-def scan_plain_file(root, rel, hits, added_lines_by_file, security_signal_files, ignore_scans=(), ignore_sec_paths=()):
+def scan_plain_file(root, rel, hits, added_lines_by_file, security_signal_files, ignore_scans=(), ignore_sec_paths=(), custom_scans=()):
     fpath = Path(root) / rel
     try:
         if not fpath.is_file() or fpath.stat().st_size > MAX_SCAN_FILE_BYTES:
@@ -555,11 +641,138 @@ def scan_plain_file(root, rel, hits, added_lines_by_file, security_signal_files,
     if SECURITY_PATH_RE.search(rel) and not matches_any_glob(rel, ignore_sec_paths):
         security_signal_files.add(rel)
     for idx, line in enumerate(lines, start=1):
-        scan_code_line(rel, idx, line, hits, security_signal_files, ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec_paths)
+        scan_code_line(
+            rel, idx, line, hits, security_signal_files,
+            ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec_paths, custom_scans=custom_scans,
+        )
 
 
-def scan_unified_diff(diff_text, ignore_paths=(), ignore_scans=(), ignore_sec_paths=()):
-    """Scan added lines (`+`) and detect removed security/integrity guards on `-` lines."""
+def extract_symbol_name(line):
+    """Extract a non-generic function/method name from a definition or hunk header line."""
+    for pat in SYMBOL_DEF_RES:
+        m = pat.search(line)
+        if m:
+            sym = m.group(1)
+            if len(sym) >= 5 and sym not in GENERIC_SYMBOLS and not sym.startswith("test_"):
+                return sym
+    return None
+
+
+def summarize_prescan_hits(hits):
+    """Sort hits production-first (removed_guard at top) and build compact per-rule/per-file summaries."""
+    ordered = sorted(
+        hits,
+        key=lambda h: (1 if h.get("is_test") else 0, 0 if h.get("scan") == "removed_guard" else 1, h.get("file", ""), h.get("line", 0)),
+    )
+    by_scan = {}
+    by_file = {}
+    prod_count = 0
+    test_count = 0
+    for h in ordered:
+        is_test = bool(h.get("is_test"))
+        if is_test:
+            test_count += 1
+        else:
+            prod_count += 1
+        sc = h.get("scan", "unknown")
+        p_c, t_c = by_scan.get(sc, (0, 0))
+        by_scan[sc] = (p_c + (0 if is_test else 1), t_c + (1 if is_test else 0))
+        fp = h.get("file", "")
+        prev_test, prev_cnt = by_file.get(fp, (is_test, 0))
+        by_file[fp] = (prev_test and is_test, prev_cnt + 1)
+    summary = {
+        "total": len(ordered),
+        "prodCount": prod_count,
+        "testCount": test_count,
+        "byScan": [
+            {"scan": sc, "prod": counts[0], "test": counts[1]}
+            for sc, counts in sorted(by_scan.items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0]))
+        ],
+        "byFile": [
+            {"file": fp, "isTest": info[0], "count": info[1]}
+            for fp, info in sorted(by_file.items(), key=lambda kv: (1 if kv[1][0] else 0, -kv[1][1], kv[0]))
+        ],
+    }
+    return ordered, summary
+
+
+def find_external_callers(repo, changed_symbols, changed_files_set, ignore_paths=()):
+    """Find non-diff files referencing modified non-test symbols via fast git grep."""
+    results = []
+    seen = set()
+    for sym, def_file in changed_symbols:
+        if sym in seen:
+            continue
+        seen.add(sym)
+        if len(seen) > MAX_CALLER_SYMBOLS:
+            break
+        ok, out, _ = run_git(repo, "grep", "-l", "-w", "-F", "--", sym)
+        if not ok or not out.strip():
+            continue
+        matched_files = [f.strip() for f in out.splitlines() if f.strip()]
+        if len(matched_files) > MAX_EXTERNAL_CALLER_NOISE:
+            continue
+        ext_files = [
+            f for f in matched_files
+            if f != def_file
+            and f not in changed_files_set
+            and not is_ignored_file(f)
+            and not matches_any_glob(f, ignore_paths)
+        ]
+        if not ext_files:
+            continue
+        ext_files.sort(key=lambda f: (1 if TEST_PATH_RE.search(f) else 0, f))
+        prod_ext = [f for f in ext_files if not TEST_PATH_RE.search(f)]
+        if not prod_ext:
+            continue
+        results.append({
+            "symbol": sym,
+            "definedIn": def_file,
+            "externalCallerCount": len(prod_ext),
+            "externalCallerFiles": prod_ext[:MAX_CALLER_FILES],
+        })
+    return results
+
+
+def find_external_callees(repo, candidate_callees, sensitive_files_set, changed_files_set, ignore_paths=()):
+    """Find non-diff production definitions of stateful/security callees invoked in sensitive changed files."""
+    filtered = [
+        (sym, src) for sym, src in candidate_callees
+        if src in sensitive_files_set and HIGH_SIGNAL_CALLEE_RE.search(sym)
+    ]
+    results = []
+    seen = set()
+    for sym, called_from in filtered:
+        if sym in seen:
+            continue
+        seen.add(sym)
+        if len(seen) > MAX_CALLEE_SYMBOLS or len(results) >= MAX_CALLEE_RESULTS:
+            break
+        def_rx = rf"(^|[^a-zA-Z0-9_])(fn|def|function|func|fun)[[:space:]]+{re.escape(sym)}[[:space:]]*[<(]"
+        ok, out, _ = run_git(repo, "grep", "-l", "-E", "--", def_rx)
+        if not ok or not out.strip():
+            continue
+        def_files = [
+            f.strip() for f in out.splitlines()
+            if f.strip()
+            and f.strip() != called_from
+            and f.strip() not in changed_files_set
+            and not TEST_PATH_RE.search(f.strip())
+            and not is_ignored_file(f.strip())
+            and not matches_any_glob(f.strip(), ignore_paths)
+        ]
+        if not def_files or len(def_files) > 8:
+            continue
+        results.append({
+            "callee": sym,
+            "calledFrom": called_from,
+            "definedIn": sorted(def_files)[:4],
+        })
+    return results
+
+
+def scan_unified_diff(diff_text, ignore_paths=(), ignore_scans=(), ignore_sec_paths=(), custom_scans=()):
+    """Scan added lines (`+`), removed guards (`-`), retry signals, modified symbols, and callees."""
     hits = []
     cur_file = None
     cur_line = 0
@@ -567,9 +780,36 @@ def scan_unified_diff(diff_text, ignore_paths=(), ignore_scans=(), ignore_sec_pa
     added_lines_by_file = Counter()
     deleted_lines_by_file = Counter()
     security_signal_files = set()
+    retry_signal_files = set()
+    changed_symbols = []
+    seen_symbols = set()
+    candidate_callees = []
+    seen_callees = set()
 
     hunk_removed_guards = []
     hunk_added_guard_tokens = set()
+
+    def record_symbol(sym):
+        if sym and cur_file and not TEST_PATH_RE.search(cur_file):
+            key = (sym, cur_file)
+            if key not in seen_symbols:
+                seen_symbols.add(key)
+                changed_symbols.append(key)
+
+    def record_callees(line_text):
+        if not cur_file or TEST_PATH_RE.search(cur_file):
+            return
+        stripped = strip_line_comment(line_text, cur_file)
+        if not stripped:
+            return
+        for m in CALLEE_CALL_RE.finditer(stripped):
+            sym = m.group(1)
+            if sym in GENERIC_CALLEES or sym.startswith("test_"):
+                continue
+            key = (sym, cur_file)
+            if key not in seen_callees:
+                seen_callees.add(key)
+                candidate_callees.append(key)
 
     def flush_hunk():
         nonlocal hunk_removed_guards, hunk_added_guard_tokens
@@ -592,10 +832,12 @@ def scan_unified_diff(diff_text, ignore_paths=(), ignore_scans=(), ignore_sec_pa
             continue
         if raw.startswith("@@ "):
             flush_hunk()
-            m = re.search(r"-(\d+)(?:,\d+)?\s+\+(\d+)", raw)
+            m = re.search(r"-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(?:\s*(.*))?$", raw)
             if m:
                 old_line = int(m.group(1)) - 1
                 cur_line = int(m.group(2)) - 1
+                if m.group(3):
+                    record_symbol(extract_symbol_name(m.group(3)))
             else:
                 old_line = 0
                 cur_line = 0
@@ -608,12 +850,21 @@ def scan_unified_diff(diff_text, ignore_paths=(), ignore_scans=(), ignore_sec_pa
             added_lines_by_file[cur_file] += 1
             for gm in REMOVED_GUARD_RE.finditer(code):
                 hunk_added_guard_tokens.add(gm.group(0).lower())
-            scan_code_line(cur_file, cur_line, code, hits, security_signal_files, ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec_paths)
+            if not TEST_PATH_RE.search(cur_file):
+                record_symbol(extract_symbol_name(code))
+                record_callees(code)
+                if not matches_any_glob(cur_file, ignore_sec_paths) and RETRY_SIGNAL_RE.search(code):
+                    retry_signal_files.add(cur_file)
+            scan_code_line(
+                cur_file, cur_line, code, hits, security_signal_files,
+                ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec_paths, custom_scans=custom_scans,
+            )
         elif raw.startswith("-") and not raw.startswith("---"):
             old_line += 1
             code = raw[1:]
             deleted_lines_by_file[cur_file] += 1
             if not TEST_PATH_RE.search(cur_file):
+                record_symbol(extract_symbol_name(code))
                 stripped = strip_line_comment(code, cur_file)
                 gm = REMOVED_GUARD_RE.search(stripped)
                 if gm:
@@ -623,7 +874,7 @@ def scan_unified_diff(diff_text, ignore_paths=(), ignore_scans=(), ignore_sec_pa
             old_line += 1
 
     flush_hunk()
-    return hits, added_lines_by_file, deleted_lines_by_file, sorted(security_signal_files)
+    return hits, added_lines_by_file, deleted_lines_by_file, sorted(security_signal_files), sorted(retry_signal_files), changed_symbols, candidate_callees
 
 
 def classify_diff_size(total_added, total_deleted):
@@ -694,7 +945,10 @@ def triage_files_direct(root_dir, paths=(), cfg=None):
         r = detect_ref_for_path(rel)
         if r:
             refs_needed.add(r)
-        scan_plain_file(base_root, rel, hits, added_counts, security_files, ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec)
+        scan_plain_file(
+            base_root, rel, hits, added_counts, security_files,
+            ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec, custom_scans=cfg.get("customScans") or (),
+        )
         changed.append({"status": "F", "path": rel, "addedLines": added_counts.get(rel, 0), "deletedLines": 0})
 
     if security_files:
@@ -702,6 +956,7 @@ def triage_files_direct(root_dir, paths=(), cfg=None):
 
     total_added = sum(added_counts.values())
     all_paths = [c["path"] for c in changed]
+    ordered_hits, prescan_summary = summarize_prescan_hits(hits)
     return {
         "mode": "files",
         "repo": str(root),
@@ -721,12 +976,18 @@ def triage_files_direct(root_dir, paths=(), cfg=None):
         "configWarning": cfg["warning"],
         "architecture": cfg["architecture"],
         "ignoredScans": sorted(ignore_scans),
+        "customScansCount": len(cfg.get("customScans") or ()),
         "recommendedReferences": sorted(refs_needed),
         "securitySignalFiles": sorted(security_files)[:20],
+        "retrySignalFiles": [],
+        "changedSymbolCallers": [],
+        "externalCallees": [],
         "changedFiles": changed,
         "untrackedFiles": [],
-        "prescanHitsCount": len(hits),
-        "prescanHits": hits[:40],
+        "prescanHitsCount": len(ordered_hits),
+        "prescanHitsTruncated": len(ordered_hits) > MAX_JSON_PRESCAN_HITS,
+        "prescanSummary": prescan_summary,
+        "prescanHits": ordered_hits[:MAX_JSON_PRESCAN_HITS],
     }
 
 
@@ -833,8 +1094,9 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
         if SECURITY_PATH_RE.search(rel) and not matches_any_glob(rel, ignore_sec):
             security_files.add(rel)
 
-    hits, added_counts, deleted_counts, sec_from_diff = scan_unified_diff(
-        diff_out, ignore_paths=ignore_paths, ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec
+    custom_scans = cfg.get("customScans") or ()
+    hits, added_counts, deleted_counts, sec_from_diff, retry_files, changed_symbols, candidate_callees = scan_unified_diff(
+        diff_out, ignore_paths=ignore_paths, ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec, custom_scans=custom_scans
     )
     security_files.update(sec_from_diff)
 
@@ -854,15 +1116,26 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
             r = detect_ref_for_path(rel)
             if r:
                 refs_needed.add(r)
-            scan_plain_file(repo, rel, hits, added_counts, security_files, ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec)
+            scan_plain_file(
+                repo, rel, hits, added_counts, security_files,
+                ignore_scans=ignore_scans, ignore_sec_paths=ignore_sec, custom_scans=custom_scans,
+            )
 
-    if security_files:
+    if security_files or retry_files:
         refs_needed.add("security.md")
 
     total_added = sum(added_counts.values())
     total_deleted = sum(deleted_counts.values())
     all_paths = [c["path"] for c in changed] + untracked
     metadata_only = bool(all_paths) and all(METADATA_ONLY_FILES.search(p) for p in all_paths)
+    ordered_hits, prescan_summary = summarize_prescan_hits(hits)
+    external_callers = find_external_callers(
+        repo, changed_symbols, set(all_paths), ignore_paths=ignore_paths
+    ) if changed_symbols else []
+    sensitive_files = set(security_files) | set(retry_files)
+    external_callees = find_external_callees(
+        repo, candidate_callees, sensitive_files, set(all_paths), ignore_paths=ignore_paths
+    ) if (candidate_callees and sensitive_files) else []
 
     data = {
         "mode": "git",
@@ -883,15 +1156,21 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
         "configWarning": cfg["warning"],
         "architecture": cfg["architecture"],
         "ignoredScans": sorted(ignore_scans),
+        "customScansCount": len(custom_scans),
         "recommendedReferences": sorted(refs_needed),
         "securitySignalFiles": sorted(security_files)[:20],
+        "retrySignalFiles": retry_files[:15],
+        "changedSymbolCallers": external_callers,
+        "externalCallees": external_callees,
         "changedFiles": [
             {**c, "addedLines": added_counts.get(c["path"], 0), "deletedLines": deleted_counts.get(c["path"], 0)}
             for c in changed
         ],
         "untrackedFiles": [{"path": u, "addedLines": added_counts.get(u, 0)} for u in untracked[:30]],
-        "prescanHitsCount": len(hits),
-        "prescanHits": hits[:40],
+        "prescanHitsCount": len(ordered_hits),
+        "prescanHitsTruncated": len(ordered_hits) > MAX_JSON_PRESCAN_HITS,
+        "prescanSummary": prescan_summary,
+        "prescanHits": ordered_hits[:MAX_JSON_PRESCAN_HITS],
     }
     if base_notice:
         data.update({"base": base, "baseResolvedFrom": requested_base, "baseNotice": base_notice})
@@ -1555,6 +1834,8 @@ def render_triage_card(data, st):
                 bits.append(f"{data['ignoredByConfigCount']} path(s) ignored")
             if data.get("ignoredScans"):
                 bits.append(f"skip scans: {', '.join(data['ignoredScans'][:5])}")
+            if data.get("customScansCount"):
+                bits.append(f"{data['customScansCount']} custom scan(s)")
             summary = " · ".join(bits) or st.dim("loaded (no overrides)")
             print(card_row("Config", f"{st.green('✓ ' + str(data.get('configPath') or '.codereview.json'))}  {st.dim('(')}{summary}{st.dim(')')}", st))
     churn_s = f"{st.green('+' + str(data['totalAdded']))} {st.red('-' + str(data['totalDeleted']))} lines  {st.dim('(' + size_tag + ')')}"
@@ -1573,6 +1854,9 @@ def render_triage_card(data, st):
     if data["securitySignalFiles"]:
         sec_s = ", ".join(data["securitySignalFiles"][:5]) + (f" (+{len(data['securitySignalFiles']) - 5})" if len(data["securitySignalFiles"]) > 5 else "")
         print(card_row("Security", st.yellow(f"⚠ {sec_s}"), st))
+    if data.get("retrySignalFiles"):
+        ret_s = ", ".join(data["retrySignalFiles"][:4]) + (f" (+{len(data['retrySignalFiles']) - 4})" if len(data["retrySignalFiles"]) > 4 else "")
+        print(card_row("Retry/Lock", st.yellow(f"⚠ {ret_s}  ") + st.dim("(trace tokens/JTI, audits & lock_timeout)"), st))
     ext = data.get("externalAnalysis")
     if ext:
         qg = ext.get("qualityGate")
@@ -1603,17 +1887,45 @@ def render_triage_card(data, st):
             u_path = u["path"] if isinstance(u, dict) else u
             u_add = u.get("addedLines", 0) if isinstance(u, dict) else 0
             print(card_line(f"{st.yellow('??  ')}  {st.green(f'+{u_add:<4d}')}        {st.white(u_path)}", st))
-    print(card_sec(f"Deterministic Pre-Scan Hits ({data['prescanHitsCount']})", st, width=w))
+    ext_callers = data.get("changedSymbolCallers") or []
+    if ext_callers:
+        print(card_sec(f"External Callers of Modified Symbols ({len(ext_callers)})", st, width=w))
+        for item in ext_callers[:10]:
+            files_s = ", ".join(item["externalCallerFiles"][:3])
+            extra = item["externalCallerCount"] - min(3, len(item["externalCallerFiles"]))
+            if extra > 0:
+                files_s += f" (+{extra})"
+            print(card_line(f"{st.cyan(item['symbol'])} {st.dim('(' + item['definedIn'] + ')')}  {st.gray('→')}  {st.white(files_s)}", st))
+    ext_callees = data.get("externalCallees") or []
+    if ext_callees:
+        print(card_sec(f"External Callees to Inspect ({len(ext_callees)})", st, width=w))
+        for item in ext_callees[:8]:
+            defs_s = ", ".join(item["definedIn"][:3])
+            print(card_line(f"{st.cyan(item['callee'])} {st.dim('(' + item['calledFrom'] + ')')}  {st.gray('→')}  {st.white(defs_s)}", st))
+    ps = data.get("prescanSummary") or {}
+    prod_cnt = ps.get("prodCount", sum(0 if h.get("is_test") else 1 for h in data["prescanHits"]))
+    test_cnt = ps.get("testCount", data["prescanHitsCount"] - prod_cnt)
+    ps_title = f"Deterministic Pre-Scan Hits ({data['prescanHitsCount']} · {prod_cnt} prod, {test_cnt} test)" if data["prescanHitsCount"] else "Deterministic Pre-Scan Hits (0)"
+    print(card_sec(ps_title, st, width=w))
     if not data["prescanHits"]:
         print(card_line(st.green("✓ Zero automated pre-scan hits") + st.dim(" (still verify logic/auth/tests!)"), st))
+    elif prod_cnt == 0 and test_cnt > 0:
+        print(card_line(st.green("✓ Zero production pre-scan hits") + st.dim(f" ({test_cnt} test-only hit(s) summarized below)"), st))
+        for row in (ps.get("byScan") or [])[:6]:
+            print(card_line(f"{st.dim('·')} {st.cyan('[' + row['scan'] + ']')} {st.dim('[test]')}  {st.white(str(row['test']) + ' hit(s)')}", st))
+        for frow in (ps.get("byFile") or [])[:6]:
+            print(card_line(f"  {st.dim('↳')} {st.white(frow['file'])}  {st.dim('(' + str(frow['count']) + ' test hit(s))')}", st))
     else:
-        for h in data["prescanHits"][:20]:
-            t_tag = st.dim(" [test]") if h["is_test"] else ""
+        prod_hits = [h for h in data["prescanHits"] if not h.get("is_test")]
+        for h in prod_hits[:20]:
             loc = f"{h['file']}:{h['line']}"
             icon = st.red("✕") if h["scan"] == "removed_guard" else st.yellow("⚠")
-            print(card_line(f"{icon} {st.cyan('[' + h['scan'] + ']')}{t_tag} {st.white(loc)}  {st.gray('→')}  {st.dim(h['snippet'])}", st))
-        if data["prescanHitsCount"] > 20:
-            print(card_line(st.dim(f"... +{data['prescanHitsCount'] - 20} more hits (use --json for full list)"), st))
+            print(card_line(f"{icon} {st.cyan('[' + h['scan'] + ']')} {st.white(loc)}  {st.gray('→')}  {st.dim(h['snippet'])}", st))
+        if len(prod_hits) > 20:
+            print(card_line(st.dim(f"... +{len(prod_hits) - 20} more production hits (use --json for full list)"), st))
+        if test_cnt > 0:
+            t_scans = ", ".join(f"{r['scan']} ({r['test']})" for r in (ps.get("byScan") or []) if r["test"] > 0)[:64]
+            print(card_line(st.dim(f"· {test_cnt} test-only hit(s) summarized: {t_scans} (use --json for full list)"), st))
     if ext:
         print(card_sec(f"External Static Analysis Hits ({ext['findingsCount']})", st, width=w))
         if not ext["findings"]:

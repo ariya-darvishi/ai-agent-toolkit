@@ -14,7 +14,7 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
 | **AI Agent Toolkit (Suite)** | `1.3.0` | `v1.3.0` | `./install.sh --help` |
-| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.3.1` | `code-review/v1.3.1` | `code-review-prep --version` |
+| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.4.0` | `code-review/v1.4.0` | `code-review-prep --version` |
 | [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.3.1` | `mobile-app-review/v1.3.1` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.1.0` | `file-outline/v1.1.0` | `file-outline --version` |
 | [`phased-plan`](tools/phased-plan/README.md) | `1.2.0` | `phased-plan/v1.2.0` | `phased-plan --version` |
@@ -22,6 +22,16 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.1.0` | `session-monitor/v1.1.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.1.0` | `step-budget/v1.1.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[code-review/v1.4.0]` — 2027-01-02
+
+### Added
+- **Prod-first `prescanSummary` & high-volume JSON hits:** Raises JSON pre-scan hit capacity to 500 and emits a production-first `prescanSummary` so real risks are never buried under test noise.
+- **Custom project scans (`customScans`):** `.codereview.json` now supports up to 30 repo-specific regex scans (`customScans`) executed locally during zero-token pre-scan.
+- **Cross-boundary call & retry intelligence:** Detects `retrySignalFiles`, `changedSymbolCallers` (external callers of modified shared helpers/guards), and `externalCallees` (side-effecting callees on modified/retry paths) to surface hidden replay, lock-timeout, and contract regressions.
+- **Multi-Lens + Adversarial Critic Pass & unverified-tests gate:** Updated `SKILL.md` and `references/security.md` with focused multi-lens review for `L`/`XL`/`deep` diffs, one-time token/JTI retry path checklists, and a readiness gate preventing `READY TO MERGE` when relevant tests were not executed.
 
 ---
 

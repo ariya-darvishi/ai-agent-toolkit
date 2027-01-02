@@ -105,10 +105,10 @@ const payload = RefundRequestSchema.parse(await req.json());
 
 ## Why Progressive Disclosure?
 
-1. **Zero-Token Triage (`code-review-prep`):** Runs locally in ~0.2s on your Git diff (or standalone files outside Git via `--files`), filters lockfiles/generated code, classifies PR size (`S` / `M` / `L` / `XL`), pre-scans **added (`+`) lines AND untracked files**, strips comment noise, and detects **deleted security/integrity guards (`removed_guard`) on `-` lines**.
-2. **On-Demand Checklists (`references/*.md`):** The core [`SKILL.md`](SKILL.md) is only **73 lines** (~1,000 tokens). The agent loads **only** the language/risk checklist(s) actually touched by your diff — zero wasted tokens and zero penalties for stacks/CI tools your repo doesn't use.
+1. **Zero-Token Triage (`code-review-prep`):** Runs locally in ~0.2s on your Git diff (or standalone files outside Git via `--files`), filters lockfiles/generated code, classifies PR size (`S` / `M` / `L` / `XL`), pre-scans **added (`+`) lines AND untracked files** with production-first `prescanSummary` (no silent 40-hit truncation) plus repo-specific `customScans` from `.codereview.json`, strips comment noise, flags **deleted security/integrity guards (`removed_guard`)** on `-` lines, detects **retry/lock-timeout contracts (`retrySignalFiles`)**, and lists both **external callers (`changedSymbolCallers`)** and **external stateful callees (`externalCallees`)**.
+2. **On-Demand Checklists (`references/*.md`):** The core [`SKILL.md`](SKILL.md) is only **75 lines** (~1,050 tokens). The agent loads **only** the language/risk checklist(s) actually touched by your diff — zero wasted tokens and zero penalties for stacks/CI tools your repo doesn't use.
 3. **Architecture-Aware & Configurable Reviews:** Reads `<repo>/.codereview.md`, `AGENTS.md`, and/or `CLAUDE.md` once (if present) so you can enforce project-specific boundaries (`Modular MVI`, `MVVM`, `Hexagonal`, Monolith) and ignore rules consistently — plus optional zero-token `<repo>/.codereview.json` path & pre-scan filters directly inside `code-review-prep`.
-4. **Deterministic A–F Quality Grading (0–100):** Percentage-weighted dimensions, explicit `"N/A"` exclusion, direct per-dimension severity deductions (`−35` P0 / `−15` P1 / `−5` P2), round readiness gates (`<=50` P0, `<=70` P1), and automatic `🔴 DO NOT MERGE` on any `security` P0.
+4. **Deterministic A–F Quality Grading (0–100):** Percentage-weighted dimensions, explicit `"N/A"` exclusion, direct per-dimension severity deductions (`−35` P0 / `−15` P1 / `−5` P2), round readiness gates (`<=50` P0, `<=70` P1), automatic `🔴 DO NOT MERGE` on any `security` P0, and an **unverified-tests gate** preventing `🟢 READY TO MERGE` on `L`/`XL` or auth/money/concurrency diffs when new tests were not executed.
 
 ---
 
@@ -116,7 +116,7 @@ const payload = RefundRequestSchema.parse(await req.json());
 
 | Reference File | Covered Languages, Frameworks & Key Audits |
 | --- | --- |
-| [`references/security.md`](references/security.md) | **OWASP Web / API + Mobile MASVS:** AuthN/AuthZ/IDOR (BOLA/BFLA), SQL/NoSQL/Command/XSS/SSRF/Path Traversal/Deserialization, Crypto/Secrets/PII logs, Race/TOCTOU/Idempotency & integer money math, Webhook HMAC, Android/iOS security, Supply Chain |
+| [`references/security.md`](references/security.md) | **OWASP Web / API + Mobile MASVS:** AuthN/AuthZ/IDOR (BOLA/BFLA), SQL/NoSQL/Command/XSS/SSRF/Path Traversal/Deserialization, Crypto/Secrets/PII logs, Race/TOCTOU/Idempotency, Retry/Recovery & One-Time Token (JTI/nonce) contracts, integer money math, Webhook HMAC, Android/iOS security, Supply Chain |
 | [`references/kotlin-android-kmp.md`](references/kotlin-android-kmp.md) | **Android, Kotlin, Java, Jetpack/CMP Compose, KMP (Android & iOS):** `!!`, `GlobalScope`, `CancellationException` swallowing, `StateFlow.update`, Compose stability/keys/RTL/i18n, `commonMain` purity, `expect`/`actual`, ObjC/Swift interop (`@Throws`, Flow cancellation), Java nullability/resources/unsafe deserialization, Room/SQLDelight migrations, R8 |
 | [`references/swift-ios.md`](references/swift-ios.md) | **Swift & iOS:** Swift 6 concurrency (`@MainActor`, `Sendable`, actor reentrancy, cooperative pool starvation), ARC retain cycles, SwiftUI (`@State` vs `@ObservedObject`, `ForEach` identity), CoreData/SwiftData threading, Keychain/ATS/Universal Links/`PrivacyInfo.xcprivacy` |
 | [`references/rust.md`](references/rust.md) | **Rust:** `.unwrap()`/`panic!` in prod, `unsafe` `// SAFETY:` invariants, Tokio (`std::sync::Mutex` across `.await`, blocking on async workers, `select!` cancel-safety), integer overflow & `i128` money micros, UTF-8 slicing, SQLx transactions & `format!` SQL injection |
@@ -210,7 +210,7 @@ code-review-prep --files --paths src/auth/ migrations/   # Audit files/folders d
 code-review-prep --base origin/main --json               # Machine-readable JSON for CI/scripts
 ```
 
-**What `code-review-prep` handles automatically:** skips lockfiles & generated bundles · detects metadata-only diffs and classifies churn (`S <= 150`, `M <= 400`, `L <= 800`, `XL > 800`) · strips comment-only lines for language scans (secrets are still scanned even in comments) · pre-scans **both `+` lines and untracked files** · flags deleted security/integrity guards (`removed_guard`) on `-` lines · routes only the exact `references/*.md` files needed.
+**What `code-review-prep` handles automatically:** skips lockfiles & generated bundles · detects metadata-only diffs and classifies churn (`S <= 150`, `M <= 400`, `L <= 800`, `XL > 800`) · strips comment-only lines for language scans (secrets are still scanned even in comments) · pre-scans **both `+` lines and untracked files** with production-first ordering, `prescanSummary` (`prodCount`/`testCount`/`byScan`/`byFile`), up to 500 JSON hits (`prescanHitsTruncated`), and optional repo-specific `customScans` in `.codereview.json` · flags deleted security/integrity guards (`removed_guard`) on `-` lines · detects retry/lock-timeout contracts (`retrySignalFiles`) · lists external non-diff callers (`changedSymbolCallers`) and stateful external callees (`externalCallees`) · routes only the exact `references/*.md` files needed.
 
 ### All `code-review-prep` Switches
 
@@ -414,11 +414,75 @@ Optional non-secret defaults in `.codereview.json`:
 - [`examples/codereview.example.json`](examples/codereview.example.json) — `.codereview.json` zero-token ignore & architecture template.
 - [`examples/AGENTS-modular-mvi.example.md`](examples/AGENTS-modular-mvi.example.md) · [`examples/codereview-mvvm.example.md`](examples/codereview-mvvm.example.md) · [`examples/codereview-hexagonal.example.md`](examples/codereview-hexagonal.example.md) — Architecture rule templates.
 
-### Keeping Token Usage Minimal on Large (`L` / `XL`) Reviews
-1. Always start with `code-review-prep` (replaces blind multi-file reads with a compact 30-line triage card).
-2. For 50–100+ file branches, scope reviews per layer/commit (`--paths backend/`, `--paths mobile/data/`) so context stays under ~80K–100K.
-3. Pair with `file-outline` on >250-line files to read only exact line slices around changed hunks.
-4. Never paste raw build logs or full files into chat — let the skill run targeted `rg` and slice reads on demand.
+### Token-Efficient Review Workflow (Step-by-Step: Terminal vs. Session)
+
+To achieve the **highest review precision at the lowest token cost**, follow this exact 5-step order so deterministic triage, static scanning, and build/test checks run at **0 tokens** in your terminal before opening a fresh review session (eliminating 3–5 extra $O(\text{Steps}^2)$ tool turns):
+
+#### What Runs Where
+
+| Step | Where | Token Cost | Command / Action |
+| --- | --- | --- | --- |
+| 1. Diff triage, sizing (`S/M/L/XL`), `removed_guard`, `Retry/Lock`, `External Callers` & `External Callees` | **Terminal** | **0** | `code-review-prep --no-color` |
+| 2. Local diff-scoped security scanners (`gitleaks` / `semgrep` / `trivy`) | **Terminal** | **0** | `code-review-prep --run-tools auto --offline --no-color` |
+| 3. Formatter, linter, compiler & unit/integration tests | **Terminal** | **0** | `cargo clippy` / `cargo test` / `./gradlew test` / `npm test` / `ruff` |
+| 4. Repo-specific deterministic rules (`customScans`) | **Terminal** | **0** | Auto-loaded from `<repo>/.codereview.json` |
+| 5. Semantic, security, concurrency & callee analysis + final report | **Fresh Session** | Minimal | `code-review` skill (`quick` / `standard` / `deep`) |
+| 6. Deterministic `A–F` grade (`0–100`) | **Session** (or Terminal) | Negligible | `code-review-prep --score '{...}'` |
+
+#### Ordered 5-Step Sequence (Start to Merge)
+
+1. **Run 0-token prep + verification in your terminal** (copy straight to clipboard on macOS with `pbcopy`, or pipe to a file):
+   ```sh
+   # Rust
+   {
+     echo "=== CODE-REVIEW-PREP ==="
+     code-review-prep --no-color                                # or: --base dev --run-tools auto --offline --no-color
+     echo "=== VERIFY ==="
+     cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && echo "FMT+CLIPPY: PASS"
+   } | pbcopy
+
+   # Kotlin / Android / KMP
+   {
+     echo "=== CODE-REVIEW-PREP ==="
+     code-review-prep --base dev --no-color
+     echo "=== VERIFY ==="
+     ./gradlew testDebugUnitTest --quiet && echo "TESTS: PASS"
+   } | pbcopy
+
+   # TypeScript / Next.js / Node
+   {
+     echo "=== CODE-REVIEW-PREP ==="
+     code-review-prep --base dev --no-color
+     echo "=== VERIFY ==="
+     npm run lint && npm test && echo "CHECKS: PASS"
+   } | pbcopy
+   ```
+2. **Open a fresh session & pick the right model tier** (never review at the end of an 80K–120K+ coding session):
+
+| Diff Size & Risk | Mode (`default: standard`) | Recommended Model Tier | Why |
+| --- | --- | --- | --- |
+| **`S` / `M` routine** (UI, docs, simple CRUD, low-risk refactor) | `quick` or `standard` | **Medium / Fast** (e.g., Gemini Medium, Sonnet) | Fast & low-cost; `prescanSummary` + `External Callees` catch surface & mid-tier bugs cheaply. |
+| **`L` / `XL` or high-risk** (money/ledger, DB locks/transactions, Auth/JWT/JTI, migrations, concurrency) *(primary choice)* | `standard` or `deep` | **High / Strong** (e.g., Gemini High, Opus, Pro) | Traces cross-file side effects (`verify()` → `claim_jti`, lock ordering) without trusting function names; triggers Multi-Lens + Critic Pass. |
+| **Final pre-release audit of ultra-critical changes** (ledger architecture, crypto/JWT protocol, multi-service concurrency — ~5% of PRs) | `deep` | **XHigh / Max-Reasoning** | Extra depth for irreversible financial, cryptographic, or data-integrity changes. |
+
+3. **Paste the terminal output into the fresh session with a short kickoff prompt:**
+   - **Standard *(default)*:**
+     > *"Review this diff using `code-review` (`standard`). The `code-review-prep` output and check/test results are pasted below — **do not re-run them**. Load only the listed `references/*.md` and focus on `Retry/Lock`, `External Callers`, `External Callees`, and `removed_guard`."*
+   - **Quick *(P0/P1 & security only, skips grade table)*:**
+     > *"Review this diff using `code-review` (`quick`) for P0/P1 and security risks only. The `code-review-prep` output is pasted below — **do not re-run it**."*
+   - **Deep *(L/XL financial/security/concurrency)*:**
+     > *"Review this diff using `code-review` (`deep`) with Multi-Lens and an Adversarial Critic Pass. The `code-review-prep` output and check/test results are pasted below — **do not re-run them**. Trace every `External Callee` and `Retry/Lock` path to its real definition."*
+4. **Fix findings & run real tests:** Resolve `P0`/`P1` (and relevant `P2`) findings first, then execute the concrete missing edge-case tests in your terminal until green.
+5. **Quick verification pass (if fixes added new logic) & encode recurring traps:** If your fix only touched trivial lines and tests pass, you are ready to merge; if it introduced new control flow (e.g., retry branches), re-run Step 1 for a fast delta check. Encode recurring repo traps as 0-token `customScans` in `<repo>/.codereview.json`:
+   ```json
+   {
+     "architecture": "Hexagonal",
+     "customScans": [
+       { "id": "tx_begin_timeout", "pattern": "pool\\.begin\\(\\)", "paths": ["crates/infrastructure/**"], "security": true, "note": "Verify SET LOCAL lock_timeout" }
+     ]
+   }
+   ```
+   *(For massive 50–100+ file branches, scope per layer via `--paths backend/` or `--paths mobile/data/`, pair with `file-outline` on >250-line files, and never paste raw build logs or full files into chat.)*
 
 ### Uninstalling
 

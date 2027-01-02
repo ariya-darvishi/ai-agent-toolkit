@@ -314,9 +314,9 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     write(sessions/("rollout-copy-"+sid+".jsonl"),[metadata(project)])
     handoff("--sid",sid,"--dry-run",fail=True)
     print("OK  Git paths, session identity, workspace match, exclusions, private handoff and explicit sync")
-    # Code Review Prep v1.3.1: --version, --doctor, opt-in --run-tools, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
+    # Code Review Prep v1.4.0: --version, --doctor, opt-in --run-tools, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
     cr_script=ROOT/"tools/code-review/scripts/review-prep.py"
-    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.3.1"
+    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.4.0"
     cr_doc=json.loads(run(PY,cr_script,"--doctor","--json"))
     assert cr_doc["totalRunners"]==3 and len(cr_doc["tools"])>=7
     cr_repo=home/"cr-demo"
@@ -413,7 +413,7 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     if shutil.which("gitleaks"):
         gl_res=json.loads(run(PY,cr_script,"--dir",cr_repo,"--files","--paths","src/refunds.ts","--run-tools","gitleaks","--offline","--json"))
         assert "gitleaks" in gl_res["externalAnalysis"].get("executedTools",[])
-    print("OK  code-review-prep v1.3.1 (--version, --doctor, --run-tools, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
+    print("OK  code-review-prep v1.4.0 (--version, --doctor, --run-tools, C#/.NET pre-scan & removed [Authorize], SARIF diff filtering, token guard & SonarQube parser)")
     # Code Review Prep v1.3.1: resolve missing --base refs in disposable Git repos
     base_repo=home/"base-fallback-demo"
     base_repo.mkdir()
@@ -475,6 +475,61 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     assert prep_json("--base","HEAD~1")==existing
     assert "baseNotice" not in prep_json()
     print("OK  code-review-prep base resolution (existing base, fallback order, unresolved error)")
+
+    # Verify full prescanHits (>40), prod-first ordering, prescanSummary, retrySignalFiles, and external callers.
+    imp_repo=home/"imp_repo"; imp_repo.mkdir()
+    def ig(*a):
+        return run("git","-c","user.name=Demo","-c","user.email=demo@example.invalid",
+                   "-c","commit.gpgsign=false","-c","core.hooksPath=/dev/null",*a,cwd=imp_repo)
+    ig("init","-q")
+    (imp_repo/"src").mkdir(); (imp_repo/"tests").mkdir()
+    (imp_repo/"src"/"helper.rs").write_text(
+        "pub fn map_treasury_error(code: i32) -> i32 {\n    code\n}\n", encoding="utf-8"
+    )
+    (imp_repo/"src"/"caller.rs").write_text(
+        "pub fn run_flow() -> i32 {\n    map_treasury_error(1)\n}\n", encoding="utf-8"
+    )
+    (imp_repo/"src"/"verifier.rs").write_text(
+        "pub fn verify_approval_jti(tok: &str) -> bool {\n    !tok.is_empty()\n}\n", encoding="utf-8"
+    )
+    (imp_repo/".codereview.json").write_text(json.dumps({
+        "customScans": [
+            {"id": "tx_begin", "pattern": "pool\\.begin\\(\\)", "paths": ["src/**"], "security": True, "note": "Check lock_timeout"}
+        ]
+    }), encoding="utf-8")
+    ig("add","."); ig("commit","-qm","init")
+    # Modify helper.rs with a retry signal + 1 prod unwrap + custom scan hit + external callee; add 55 test unwraps (>40).
+    (imp_repo/"src"/"helper.rs").write_text(
+        "pub fn map_treasury_error(code: i32) -> i32 {\n"
+        "    // 503 LOCK_RETRY on lock_timeout\n"
+        "    let _ok = verify_approval_jti(\"t\");\n"
+        "    let _tx = pool.begin();\n"
+        "    let x = Some(code).unwrap();\n"
+        "    x\n"
+        "}\n", encoding="utf-8"
+    )
+    test_lines = ["#[test] fn t() {"] + [f"    let _v{i} = Some({i}).unwrap();" for i in range(55)] + ["}"]
+    (imp_repo/"tests"/"many_tests.rs").write_text("\n".join(test_lines) + "\n", encoding="utf-8")
+    imp_json=json.loads(run(PY,cr_script,"--dir",imp_repo,"--json"))
+    assert imp_json["prescanHitsCount"]==57, imp_json["prescanHitsCount"]
+    assert len(imp_json["prescanHits"])==57, len(imp_json["prescanHits"])
+    assert imp_json["prescanHitsTruncated"] is False
+    assert imp_json["prescanHits"][0]["is_test"] is False
+    assert imp_json["prescanSummary"]["prodCount"]==2
+    assert imp_json["prescanSummary"]["testCount"]==55
+    assert any(h["scan"]=="custom:tx_begin" and "Check lock_timeout" in h["snippet"] for h in imp_json["prescanHits"])
+    assert "src/helper.rs" in imp_json["retrySignalFiles"], imp_json["retrySignalFiles"]
+    assert "security.md" in imp_json["recommendedReferences"]
+    callers=imp_json["changedSymbolCallers"]
+    assert any(c["symbol"]=="map_treasury_error" and "src/caller.rs" in c["externalCallerFiles"] for c in callers), callers
+    callees=imp_json["externalCallees"]
+    assert any(c["callee"]=="verify_approval_jti" and "src/verifier.rs" in c["definedIn"] for c in callees), callees
+    imp_card=run(PY,cr_script,"--dir",imp_repo,"--no-color")
+    assert "External Callers of Modified Symbols" in imp_card and "src/caller.rs" in imp_card
+    assert "External Callees to Inspect" in imp_card and "src/verifier.rs" in imp_card
+    assert "2 prod, 55 test" in imp_card
+    assert "Retry/Lock" in imp_card
+    print("OK  code-review-prep prescanSummary, customScans, retrySignalFiles, external callers & callees")
 
     print(run(PY,"tests/handoff.py").strip())
     print(run(PY,"tests/mobile_review.py").strip())
