@@ -6,7 +6,7 @@ Repository working agreement for coding agents and contributors (Antigravity, Cl
 - **Self-Contained Tools & Skills (`tools/`):** `code-review/` (Python 3.9+ stdlib + 9 checklists), `mobile-app-review/` (Python 3.9+ stdlib + 17 modular checklists for Android/iOS/KMP/Swift-Android), `rgx/` (Python 3.9+ stdlib + `SKILL.md` — `rg`-backed file/content search & safe atomic rename/undo), `file-outline/`, `phased-plan/` (incl. `SKILL.md` + `demo/plans/`), `session-handoff/` (`SKILL.md`), `session-monitor/` (`SKILL.md`), `step-budget/` (Python 3.10+ stdlib)
 - **Project Templates (`templates/`):** Drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, `.agents/`, ignore files, `.graphifyrc`
 - **Optional Third-Party Integrations (`integrations/`):** `context-mode/` (incl. `fixtures/gradle-debug.log`), `rtk/`, `graphify/`, `ripgrep/`
-- **Docs & Output Gallery (`docs/`):** `GUIDE.md`, `SHOWCASE.md`, `formula.txt`, `measurement.csv`, `verify.sh`, `adr/README.md` (links per-tool ADRs under `tools/*/docs/adr/`)
+- **Docs & Output Gallery (`docs/`):** `GUIDE.md`, `SHOWCASE.md`, `formula.txt`, `measurement.csv`, `verify.sh`, `adr/README.md` (links per-tool ADRs under `tools/*/docs/adr/`; do not edit ADRs for routine changes)
 - **Unified Installer & Isolated Tests:** `install.sh`, `tools/code-review/install.sh`, `tests/`
 
 ## Non-Negotiable Engineering Invariants

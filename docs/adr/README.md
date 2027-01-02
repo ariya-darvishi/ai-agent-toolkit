@@ -1,6 +1,7 @@
 # Architecture Decision Records — `ai-agent-toolkit`
 
 Master ADR index for the multi-tool repository. Read only the ADRs matching the tool you edit.
+- **Lifecycle:** Routine changes need no ADR edit; update `Enforcement` for new tests/`.codereview.json` rules; create a new ADR (and mark old ones `Superseded by ADR-XXXX`) only for new or reversed architectural decisions.
 
 ## Shared Root ADRs
 | ADR | Title | Scope | Enforcement |
