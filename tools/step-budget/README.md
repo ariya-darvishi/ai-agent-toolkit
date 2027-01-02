@@ -2,7 +2,20 @@
 
 Advisory lifecycle hook that watches local transcript token samples (Claude Code, Codex, Antigravity) or counts local hook events (Cursor / fallback) and emits warnings before context bloats or uncached input spikes. Never compacts a chat and fails open on errors.
 
-Use `sh tools/step-budget/smoke-test.sh` from the repository root. Install via `sh tools/step-budget/install.sh`. Generate client JSON with `python3 tools/step-budget/config.py <client>` (writes JSON to stdout; merge only the generated entry into your existing client config).
+## Installation & Verification
+
+```sh
+# Standalone install (or via unified installer from repo root)
+sh tools/step-budget/install.sh
+./install.sh --only step-budget
+
+# Ensure binary is on PATH, run offline smoke tests & check diagnostics
+export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
+sh tools/step-budget/smoke-test.sh
+step-budget-hook.py --doctor
+```
+
+Generate ready-to-merge client hook JSON with `python3 tools/step-budget/config.py <client>` (writes JSON to stdout; merge only the generated entry into your existing client config — never overwrite existing hooks).
 
 ## Sample Output
 

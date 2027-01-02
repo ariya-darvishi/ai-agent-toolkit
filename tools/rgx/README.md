@@ -72,6 +72,57 @@ ls -1 ~/.gemini/config/skills/rgx/SKILL.md ~/.cursor/skills/rgx/SKILL.md ~/.clau
 
 ---
 
+## Sample Output
+
+Command: `sh tools/rgx/examples/smoke.sh` (`files`, package-scoped `find`, and `--preserve-case` dry-run `rename` on synthetic Kotlin/Swift fixtures)
+
+```text
+╭─ rgx files ──────────────────────────────────────────────────── 2 found · rg
+│  Scope       tools/rgx/examples/demo-workspace
+│  Pattern     *Billing*
+├─ Matches (2) ───────────────────────────────────────────────────────────────
+│    240B  2026-12-30 12:55  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt
+│    150B  2026-12-30 12:55  tools/rgx/examples/demo-workspace/ios-kit/Sources/BillingKit/BillingClient.swift
+╰─ ✓ 2 item(s)
+
+╭─ rgx find ───────────────────────────────── 2 hits · 2 files · scoped-python
+│  Query       'loadUserProfile' (literal)
+│  Package     com.demo.billing (+importers)
+├─ tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/app/CheckoutScreen.kt (1) ───
+│      6:46  │     fun render(id: String): String = service.loadUserProfile(id)  in fun render
+├─ tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt (1) ───
+│      5:9   │     fun loadUserProfile(userProfileId: String): String {  in fun loadUserProfile
+╰─ ✓ 2 hit(s) in 2 file(s)
+
+╭─ rgx rename ───────────────────────────────────── DRY-RUN (0 bytes modified)
+│  Mapping     userProfile→accountSettings, UserProfile→AccountSettings, user_profile→account_settings, USER_PROFILE→ACCOUNT_SETTINGS, user-profile→account-settings (+2 more)
+│  Impact      8 replacement(s) in 2 file(s)
+│  Comments    ⚠ 1 hit(s) inside comments (use --skip-comments to skip)
+├─ Content Changes (2 file(s)) ───────────────────────────────────────────────
+│  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/app/CheckoutScreen.kt  1 hit(s)
+│    @@ -4,4 +4,4 @@
+│     class CheckoutScreen(private val service: BillingService) {
+│    -    fun render(id: String): String = service.loadUserProfile(id)
+│    +    fun render(id: String): String = service.loadAccountSettings(id)
+│     }
+│  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt  7 hit(s)  (1 in comments)
+│    @@ -2,8 +2,8 @@
+│     class BillingService {
+│    -    // Legacy userProfile helper comment
+│    -    fun loadUserProfile(userProfileId: String): String {
+│    -        val user_profile = "user-profile:$userProfileId"
+│    -        return user_profile
+│    +    // Legacy accountSettings helper comment
+│    +    fun loadAccountSettings(accountSettingsId: String): String {
+│    +        val account_settings = "account-settings:$accountSettingsId"
+│    +        return account_settings
+│         }
+│     }
+╰─ 💡 Dry-run only — re-run with --apply (or --apply -i) to write changes.
+```
+
+---
+
 ## Quick Examples
 
 ```sh

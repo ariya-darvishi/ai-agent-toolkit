@@ -2,11 +2,24 @@
 
 Compact symbol outline generator (declaration signatures and line ranges) for large source files or directories so coding assistants can read targeted line slices instead of whole files.
 
-Uses **[Universal Ctags](https://ctags.io/) JSON (`--engine auto`, default)** when installed for exact spans across **40+ languages** (Kotlin, Swift, Java, Python, Go, Rust, TypeScript/JS, C#, C/C++, Dart, Ruby, PHP, SQL, etc.) and automatically falls back to a zero-dependency built-in regex engine (`.kt`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx`) when Universal Ctags is absent.
+Uses **[Universal Ctags](https://ctags.io/) JSON (`--engine auto`, default)** when installed for exact spans across **40+ languages** (Kotlin, Swift, Java, Python, Go, Rust, TypeScript/JS, C#, C/C++, Dart, Ruby, PHP, SQL, etc.) and automatically falls back to a zero-dependency built-in regex engine (`.kt`, `.kts`, `.swift`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx`, `.go`) when Universal Ctags is absent.
 
-From the repository root run `python3 tools/file-outline/file-outline.py tools/file-outline/examples/Tiny.kt`. Expect `one` on line 1 and `two` on lines 2–4. Verify with `sh tools/file-outline/examples/outline-slice.sh` (`sed -n '2,4p' tools/file-outline/examples/Tiny.kt`). Install via `sh tools/file-outline/install.sh` (or `./install.sh --only file-outline`).
+## Installation & Verification
 
-Check active engines with `file-outline --doctor` (note: macOS ships legacy BSD `/usr/bin/ctags`; install Universal Ctags via `brew install universal-ctags` for 40+ language support). Read related contracts, callers, and tests when evidence requires them.
+```sh
+# Standalone install (or via unified installer from repo root)
+sh tools/file-outline/install.sh
+./install.sh --only file-outline
+
+# Ensure binary is on PATH & verify
+export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
+file-outline --version
+file-outline --doctor
+```
+
+> **macOS note:** macOS ships legacy BSD `/usr/bin/ctags`. Install Universal Ctags (`brew install universal-ctags`) for 40+ language support; without it, `file-outline` automatically uses its zero-dependency built-in regex engine.
+
+You can also run directly from the repository root with zero installation: `python3 tools/file-outline/file-outline.py tools/file-outline/examples/Tiny.kt`. Expect `one` on line 1 and `two` on lines 2–4. Verify with `sh tools/file-outline/examples/outline-slice.sh` (`sed -n '2,4p' tools/file-outline/examples/Tiny.kt`). Read related contracts, callers, and tests when evidence requires them.
 
 ## Usage
 
@@ -40,11 +53,21 @@ file-outline src/ui/HomeScreen.kt --no-color
 
 ## Sample Output
 
+### Outline (`sh tools/file-outline/examples/smoke.sh`)
+
 ```text
 ╭─ File Outline · tools/file-outline/examples/Tiny.kt ─── 4 lines · 0 imports
 │          L1 | fun one() = 1
 │       L2-L4 | fun two()
 ╰─ 2 symbols · approximate spans (verify against source)
+```
+
+### Targeted Slice (`sh tools/file-outline/examples/outline-slice.sh`)
+
+```kotlin
+fun two() {
+    println("two")
+}
 ```
 
 ## Arguments & Switches

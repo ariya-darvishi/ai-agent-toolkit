@@ -2,44 +2,51 @@
 
 [![Release](https://img.shields.io/github/v/tag/ariya-darvishi/ai-agent-toolkit?filter=v*&label=release&color=0ea5e9)](https://github.com/ariya-darvishi/ai-agent-toolkit/tags)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10%2B%20(code--review%20%2F%20rgx%203.9%2B)-3776ab.svg)](docs/GUIDE.md#prerequisites)
+[![Python](https://img.shields.io/badge/python-3.10%2B%20(code--review%20%2F%20mobile--app--review%20%2F%20rgx%203.9%2B)-3776ab.svg)](docs/GUIDE.md#prerequisites)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-stdlib%20only-14b8a6.svg)](#)
 
-A modular, zero-dependency suite of **8 local Python CLI utilities**, **6 Agent Skills**, **lifecycle budget hooks**, **project rule/ignore templates**, and **optional third-party setup helpers** built to make AI-assisted software engineering faster, safer, and drastically lower in token usage across **plain terminals (no AI agent required)**, **Antigravity (App & CLI)**, **Claude Code (CLI)**, **Cursor**, and **Codex**.
+A modular, **100% local & zero-dependency** suite of **8 Python CLI utilities**, **6 Agent Skills**, **lifecycle budget hooks**, **project templates**, and **optional third-party integrations** for faster, safer, lower-token software engineering across **plain terminals (no AI agent required)**, **Antigravity (App & CLI)**, **Claude Code (CLI)**, **Cursor**, and **Codex**.
 
-> **100% Local & Zero External Dependencies:** Every custom Python tool in this repository uses Python's standard library only, never calls an AI model or billing API, and runs completely offline from your terminal. *(When an AI assistant invokes a CLI or you paste its output into chat, only that compact output enters model context.)*
-
-Start here for the big picture and live visual previews, or open **[`docs/GUIDE.md`](docs/GUIDE.md)** for the full step-by-step installation, configuration, and daily workflow manual.
+> **Full documentation, installation guides, CLI switches, and how-to-use recipes live inside each tool's own package (`tools/<tool>/README.md`)** — or open **[`docs/GUIDE.md`](docs/GUIDE.md)** for cross-tool setup and daily workflows.
 
 ---
 
-## How the Ecosystem Fits Together
+## Tools at a Glance
 
-Every tool covers one concrete stage of the AI-assisted engineering loop — and each module is **self-contained** (with its own `README.md`, `examples/`, and standalone `install.sh`):
+| # | Tool | Skill | Short Summary | Full Docs & How to Use |
+| :-: | --- | :-: | --- | --- |
+| 1 | **[`code-review-prep`](#1-code-review-prep--code-review--diff-pre-scanner--deterministic-af-grade)** | `code-review` | Zero-token Git diff & file pre-scanner (`S/M/L/XL`, deleted guards, `--sarif`/`--sonar`/`--run-tools`), progressive-disclosure 9-stack checklists, and deterministic A–F quality grade (0–100). | [`tools/code-review/README.md`](tools/code-review/README.md) |
+| 2 | **[`mobile-review-prep`](#2-mobile-review-prep--mobile-app-review--360-mobile-audit--4-team-scorecard)** | `mobile-app-review` | 360° mobile app auditor for Kotlin Android, Swift iOS, KMP/CMP & Swift-Android across 17 modular `--focus` domains, `--auto-reports`, `--doctor`, Android↔iOS `parity`, and 4-team A–F scorecard. | [`tools/mobile-app-review/README.md`](tools/mobile-app-review/README.md) |
+| 3 | **[`rgx`](#3-rgx--fast-filecontent-search--safe-atomic-rename)** | `rgx` | `rg`/`fd`-backed file & content search (`path:line:col`, enclosing symbol, `--ast`), dry-run-first atomic `replace`/`rename` (`--preserve-case`, 6-ecosystem `--package`/`--module`), 6-layer safety gates & SHA-256 verified `undo`. | [`tools/rgx/README.md`](tools/rgx/README.md) |
+| 4 | **[`file-outline`](#4-file-outline--outline-first--slice-discovery)** | — | Extracts declaration signatures & line ranges across 40+ languages (Universal Ctags JSON + zero-dep regex fallback) so agents read targeted slices instead of whole files. | [`tools/file-outline/README.md`](tools/file-outline/README.md) |
+| 5 | **[`session-monitor`](#5-session-monitor--local-token-cache-spike-mcp--cost-audit)** | `session-monitor` | Read-only local usage audit across Antigravity, Claude Code, Codex & Cursor (context budget, cache hit rate, compactions, MCP/tool spikes, `--today`, API estimates, `--health`). | [`tools/session-monitor/README.md`](tools/session-monitor/README.md) |
+| 6 | **[`step-budget-hook.py`](#6-step-budget-hookpy--automatic-3-tier-context-budget-alerts)** | — | Fail-open lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier alerts (`WATCH` → `COMPACT` → `HANDOFF`), culprit tool/MCP attribution, cooldown, and `--doctor`. | [`tools/step-budget/README.md`](tools/step-budget/README.md) |
+| 7 | **[`session-handoff`](#7-session-handoff--zero-token-recovery--cross-model-resume-prompts)** | `session-handoff` | Workspace-verified local Markdown checkpoints (`.handoffs/`), `--sessions`/`--pick` browser, `--emergency` zero-token quota recovery, multi-repo snapshots, and cross-model Resume Prompts. | [`tools/session-handoff/README.md`](tools/session-handoff/README.md) |
+| 8 | **[`phased-plan`](#8-phased-plan--multi-phase-dashboard-validation--fresh-session-prompts)** | `phased-planning` | Scaffolds 1-phase-1-repo plans (`plan.md`, `progress.md`, `todos/phase-XX*.md`), validates structure/links (`check`), syncs checklists, records delta decisions (`decide`), and copies fresh-session prompts (`next --copy`). | [`tools/phased-plan/README.md`](tools/phased-plan/README.md) |
 
-```text
-  1. DISCOVER & RENAME (narrowly)   2. PLAN (>5 to 100+ files)        3. MONITOR & GUARD (live)
-  ───────────────────────────────   ──────────────────────────        ─────────────────────────
-  rgx + file-outline + Graphify     phased-plan + phased-planning     step-budget-hook.py (3-tier)
-  Find files/content + safe undo    Entry Anchors + Follow Pattern    session-monitor (audit/cost)
-  Read symbol ranges & slices       Horizontal mobile/multi-repo      Culprit attribution + cooldown
-                │                              │                                 │
-                └──────────────────────────────┼─────────────────────────────────┘
-                                               ▼
-  4. HANDOFF (0 tokens, even on quota exhaustion)     5. CODE & SECURITY REVIEW (pre-merge)
-  ───────────────────────────────────────────────     ─────────────────────────────────────
-  session-handoff (--pick --emergency --copy)         code-review + code-review-prep
-  Workspace-verified checkpoints & cross-model        Progressive-disclosure 9-stack audits
-  Resume Prompts from any standalone terminal         Deterministic A–F quality grade (0–100)
+**Also included:** [`templates/`](templates/README.md) (drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, `.agents/` rules & ignores) · [`integrations/`](integrations/README.md) (`context-mode`, `rtk`, `graphify`, `ripgrep`) · [`docs/GUIDE.md`](docs/GUIDE.md) (cross-tool guide) · [`tests/`](tests/README.md) (offline verification suite).
+
+### Quick Install
+
+```sh
+# Local clone (installs all 8 CLIs + 6 Skills; use --only <tool> for a single tool)
+git clone https://github.com/ariya-darvishi/ai-agent-toolkit.git && cd ai-agent-toolkit
+./install.sh --clients agy,cursor,claude
+
+# Or online one-liner (no clone required)
+curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
+  | sh -s -- --clients agy,cursor,claude
 ```
 
 ---
 
-## Visual Showcase (Sample Outputs)
+## Final Outputs — Every Tool at a Glance
 
-All examples below use **100% synthetic/mock data** rendered directly by the bundled CLIs (`--no-color` shown; interactive terminals display ANSI colors automatically). Browse the complete side-by-side gallery of all 8 CLIs + `rg` in **[`docs/SHOWCASE.md`](docs/SHOWCASE.md)**.
+All outputs below are produced directly by the bundled CLIs using **100% synthetic/mock data** (`--no-color` shown; interactive terminals render ANSI colors automatically).
 
-### `code-review-prep` — Zero-Token Diff Pre-Scanner & Deterministic A–F Quality Grade
+---
+
+### 1. `code-review-prep` & `code-review` — Diff Pre-Scanner & Deterministic A–F Grade
 
 ```text
 ╭─ Code Review Prep ────────────────────────────── S · 1 changed · 1 untracked
@@ -70,90 +77,148 @@ All examples below use **100% synthetic/mock data** rendered directly by the bun
 ```
 
 <details>
-<summary><strong>Preview: Full <code>code-review</code> Skill Report in Chat (Exact <code>file:line</code>, Quoted Code, Impact &amp; Minimal Fix)</strong></summary>
+<summary><strong>Full <code>code-review</code> Skill Report in Chat (Exact <code>file:line</code>, Quoted Code, Impact, Minimal Fix &amp; Pre-Scan Disposition)</strong></summary>
 
 > #### 🔴 DO NOT MERGE — SECURITY / DATA RISK · Grade D (`50/100`) `█████░░░░░`
 > **Readiness Gate:** Gated from `80` → `50` (`1 P0 blocker → max 50`; auto-blocked on `security` P0)
 > **Scope:** `demo` (`src/refunds.ts`, `migrations/0021_refunds.sql`) · **Diff Size:** `S` (`+3 / -2`) · **Mode:** `standard` · **Loaded Refs:** `security.md`, `sql-infra.md`, `ts-js.md`
+
+| Dimension | Weight | Bar | Score | Notes |
+| --- | :-: | --- | :-: | --- |
+| `correctness` | 25% | `█████████░` | `87/100` | `· 1 P2 (−5)` unvalidated `as any` payload |
+| `security` | 25% | `██████░░░░` | `60/100` | `✕ 1 P0 (−35)` removed `requireAuth` guard |
+| `architecture` | 15% | `█████████░` | `92/100` | Clean module boundary |
+| `tests` | 15% | `████████░░` | `82/100` | Missing `401` auth & malformed-body tests |
+| `performance` | 10% | `████████░░` | `80/100` | `⚠ 1 P1 (−15)` blocking table-lock DDL |
+| `maintainability` | 10% | `█████████░` | `94/100` | Concise diff |
 
 ##### [🔴 P0 · security · high confidence] `src/refunds.ts:1` — Authentication Guard Removed from Refund Handler
 ```diff
 - requireAuth(user);
 ```
 - **Impact:** Any unauthenticated caller can invoke the refund endpoint and trigger unauthorized refunds.
-- **Minimal Fix:**
-```ts
-requireAuth(user);
-```
+- **Minimal Fix:** `requireAuth(user);`
 
 ##### [🟠 P1 · performance · high confidence] `migrations/0021_refunds.sql:1` — Blocking Non-Concurrent Index on Production Table
 ```sql
 CREATE INDEX idx_refunds_user ON refunds(user_id);
 ```
 - **Impact:** Holds a `SHARE` lock on `refunds` for the entire index build, blocking concurrent writes during deployment.
-- **Minimal Fix:**
-```sql
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_refunds_user ON refunds(user_id);
-```
+- **Minimal Fix:** `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_refunds_user ON refunds(user_id);`
 
-*Includes Quality Breakdown table, `P2`/`P3` findings, Pre-Scan Disposition (`Confirmed` / `Safe` / `Needs Context`), and Missing Tests + Verification commands — see the full report in [`docs/SHOWCASE.md`](docs/SHOWCASE.md) or [`tools/code-review/README.md`](tools/code-review/README.md).*
+##### [🟡 P2 · correctness · high confidence] `src/refunds.ts:2` — Unvalidated Request Body via `as any`
+```ts
+const payload = (await req.json()) as any;
+```
+- **Impact:** Malformed payloads or negative refund amounts bypass validation before reaching billing logic.
+- **Minimal Fix:** `const payload = RefundRequestSchema.parse(await req.json());`
 
 </details>
 
-### `session-monitor` — Local Token, Cache, Spike & Cost Audit
+→ Full docs, installation, switches, `.codereview.md` templates & chat prompts: **[`tools/code-review/README.md`](tools/code-review/README.md)**
+
+---
+
+### 2. `mobile-review-prep` & `mobile-app-review` — 360° Mobile Audit & 4-Team Scorecard
 
 ```text
-╭─ Session Monitor · codex ──────────────────────────────── 🟢 BELOW WARNING
-│  Session    rollout-demo  ·  2026-12-23 03:40  ·  20m 00s
-│  Model      demo-model (low)
-├─ Context & API Estimates ─────────────────────────────────────────────────
-│  Budget     [█░░░░░░░░░░░░░]   9%  10,000 / 110,000 · Peak 90,000
-│  Cache      [░░░░░░░░░░░░░░]   0%  0 cached · 10,000 uncached
-│  Limits     80,000 warning · 110,000 budget
-│  Total      In 100,000 · Cached 0 · Out 10,000 · API estimate ~$0.400000
-│  Uncached   100,000 · Reasoning n/a
-│  Cost       Last ~$0.100000 · Hypothetical cache difference ~$0.000000
-├─ By Model / Effort ───────────────────────────────────────────────────────
-│  ▸ demo-model (low)  ·  In 100,000 · Cached 0 · Out 10,000 · API estimate ~$0.400000
-╰─ ✓ Below your warning threshold. Check usage before long steps.
+╭─ Mobile App Review · Full 360° Audit ─────────────── 🟡 RELEASE WITH MINOR NOTES
+│  Grade       Grade A  [███████████░]  91/100
+├─ 4-Team Executive Breakdown ────────────────────────────────────────────────────
+│  Engineering & Performance      [█████████░]  93/100
+│  Security, Privacy & Store      [██████████]  96/100
+│  Design, UI/UX, Icons & a11y    [█████████░]  87/100
+│  Product, Growth & Psychology   [█████████░]  91/100
+├─ Module Breakdown ──────────────────────────────────────────────────────────────
+│  engineering      [█████████░]  94/100
+│  security-store   [██████████]  96/100
+│  performance      [█████████░]  92/100
+│  ui-ux            [█████████░]  90/100
+│  components       [█████████░]  88/100
+│  icons            [████████░░]  79/100  · 1 P2
+│  product          [█████████░]  92/100
+│  marketing        [█████████░]  90/100
+│  psychology       [█████████░]  88/100
+│  a11y-rtl         [█████████░]  91/100
+│  chaos            [█████████░]  89/100
+│  states-lists     [█████████░]  90/100
+│  motion           [█████████░]  87/100
+│  database         [██████████]  95/100
+│  parity           [█████████░]  93/100
+╰─ Release Readiness: 🟡 RELEASE WITH MINOR NOTES
+
+╭─ Mobile Review · OSS Tool Doctor ──────────────────────────── ● 6/11 installed
+│  Topology      kmp-multiplatform  targets: android, ios
+├─ Code & Compose ────────────────────────────────────────────────────────────────
+│  ● detekt       [auto-run]  installed  · focus: engineering,performance
+│  ● swiftlint    [auto-run]  installed  · focus: engineering,ui-ux
+├─ Security & Secrets ────────────────────────────────────────────────────────────
+│  ● semgrep      [auto-run]  installed  · focus: security-store
+│  ● gitleaks     [auto-run]  installed  · focus: security-store
+│  ○ trivy        [auto-run]  missing    · brew install trivy
+├─ Quick Integration Commands ────────────────────────────────────────────────────
+│  Auto-ingest reports:  mobile-review-prep --dir . --auto-reports
+│  Run installed OSS:    mobile-review-prep --dir . --run-tools
+╰─ 💡 All OSS integrations are 100% optional & fail-open; core CLI always runs with 0 deps.
 ```
 
-<details>
-<summary><strong>More Visual Previews: <code>session-handoff</code>, <code>phased-plan</code>, <code>step-budget-hook</code> &amp; <code>file-outline</code></strong></summary>
+→ Full docs, all 17 `--focus` modules, `--auto-reports`, CI gating & chat usage: **[`tools/mobile-app-review/README.md`](tools/mobile-app-review/README.md)**
 
-#### `session-handoff --sessions` (Zero-Token Standalone Terminal Recovery)
+---
+
+### 3. `rgx` — Fast File/Content Search & Safe Atomic Rename
+
 ```text
-╭─ Local Sessions (1) ─────────────────────────────────────────────────── demo
-│  [1]  agy     · 0s ago   · ✓ tool paths       · aaaaaaaa
-│       💬 First: Goal: Implement partial refunds endpoint with idempotency key
-│       ↳  Last:  Great, now add concurrent retry unit tests
-╰─ 💡 Run `session-handoff --pick --emergency --dry-run` or `--agent CLIENT --sid PREFIX`
+╭─ rgx files ──────────────────────────────────────────────────── 2 found · rg
+│  Scope       tools/rgx/examples/demo-workspace
+│  Pattern     *Billing*
+├─ Matches (2) ───────────────────────────────────────────────────────────────
+│    240B  2026-12-30 12:55  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt
+│    150B  2026-12-30 12:55  tools/rgx/examples/demo-workspace/ios-kit/Sources/BillingKit/BillingClient.swift
+╰─ ✓ 2 item(s)
+
+╭─ rgx find ───────────────────────────────── 2 hits · 2 files · scoped-python
+│  Query       'loadUserProfile' (literal)
+│  Package     com.demo.billing (+importers)
+├─ tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/app/CheckoutScreen.kt (1) ───
+│      6:46  │     fun render(id: String): String = service.loadUserProfile(id)  in fun render
+├─ tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt (1) ───
+│      5:9   │     fun loadUserProfile(userProfileId: String): String {  in fun loadUserProfile
+╰─ ✓ 2 hit(s) in 2 file(s)
+
+╭─ rgx rename ───────────────────────────────────── DRY-RUN (0 bytes modified)
+│  Mapping     userProfile→accountSettings, UserProfile→AccountSettings, user_profile→account_settings, USER_PROFILE→ACCOUNT_SETTINGS, user-profile→account-settings (+2 more)
+│  Impact      8 replacement(s) in 2 file(s)
+│  Comments    ⚠ 1 hit(s) inside comments (use --skip-comments to skip)
+├─ Content Changes (2 file(s)) ───────────────────────────────────────────────
+│  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/app/CheckoutScreen.kt  1 hit(s)
+│    @@ -4,4 +4,4 @@
+│     class CheckoutScreen(private val service: BillingService) {
+│    -    fun render(id: String): String = service.loadUserProfile(id)
+│    +    fun render(id: String): String = service.loadAccountSettings(id)
+│     }
+│  tools/rgx/examples/demo-workspace/android-app/src/main/kotlin/com/demo/billing/BillingService.kt  7 hit(s)  (1 in comments)
+│    @@ -2,8 +2,8 @@
+│     class BillingService {
+│    -    // Legacy userProfile helper comment
+│    -    fun loadUserProfile(userProfileId: String): String {
+│    -        val user_profile = "user-profile:$userProfileId"
+│    -        return user_profile
+│    +    // Legacy accountSettings helper comment
+│    +    fun loadAccountSettings(accountSettingsId: String): String {
+│    +        val account_settings = "account-settings:$accountSettingsId"
+│    +        return account_settings
+│         }
+│     }
+╰─ 💡 Dry-run only — re-run with --apply (or --apply -i) to write changes.
 ```
 
-#### `phased-plan status` & `phased-plan check`
-```text
-╭─ Phased Plan · Status ────────────────────────────────── 1 plan(s) · 0/6 tasks
-│  Plan        01-billing-refund  (Phase 01 (`todos/phase-01.md`))
-│  Progress    [░░░░░░░░░░░░░░]   0%  0/6 tasks  ·  updated 2026-12-25 23:03
-│    ○ phase-01.md    [░░░░░░░░]  0/3   [standard]  Phase 01 — Billing Refund (Step 1)
-│    ○ phase-02.md    [░░░░░░░░]  0/3   [standard]  Phase 02 — Billing Refund (Step 2)
-╰─ 💡 Tip: run `phased-plan next <slug> --copy` to get the fresh-session prompt
+→ Full docs, 6-layer safety architecture, 6-ecosystem `--package`/`--module`, `--ast`, and `rgx undo`: **[`tools/rgx/README.md`](tools/rgx/README.md)**
 
-╭─ Phased Plan · check ───────────────────────────────────────── 🟢 STRUCTURE OK
-│  ✓ 01-billing-refund        STRUCTURE OK  ·  approval and tests are separate
-╰─ ✓ All checked plan(s) passed structural checks.
-```
+---
 
-#### `step-budget-hook.py` (3-Tier Inline Alert with Culprit Attribution)
-```text
-🟠 Step-Budget Hook · COMPACT / WRAP UP (SESSION BLOAT · Event 14)
-Context: [██████████] 124.5K / 110K (113%) · Cache: 84% (104.6K cached · 19.9K uncached)
-Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_command(pytest)
-💡 What to do: Let this reply finish, then run `/compact` (for a small remaining step) or save a checkpoint with `session-handoff --agent agy --sid aaaaaaaa --dry-run`.
-🔍 Inspect: `session-monitor --agent agy --sid aaaaaaaa`
-```
+### 4. `file-outline` — Outline-First + Slice Discovery
 
-#### `file-outline` (Outline-First + Slice Discovery)
 ```text
 ╭─ File Outline · tools/file-outline/examples/Tiny.kt ─── 4 lines · 0 imports
 │          L1 | fun one() = 1
@@ -161,165 +226,124 @@ Recent tools: read_file(BillingService.kt), mcp:graphify/query_graph, run_comman
 ╰─ 2 symbols · approximate spans (verify against source)
 ```
 
-</details>
+Targeted slice (`sed -n '2,4p' tools/file-outline/examples/Tiny.kt`):
 
----
-
-## Complete Component Matrix
-
-### 1. Custom Python CLI Utilities (8 Zero-Dependency Tools in [`tools/`](tools/README.md))
-
-| CLI Tool | Version Tag | Source | Docs & Examples | What It Does | Python |
-| --- | --- | --- | --- | --- | --- |
-| **`rgx`** | `rgx/v1.1.0` | [`tools/rgx/rgx.py`](tools/rgx/rgx.py) | [`README.md`](tools/rgx/README.md) · [`examples/`](tools/rgx/examples/) | Fast file/content search (`fd`/`rg` + stdlib fallback + macOS `--spotlight` + `rgx doctor`) showing exact `path:line:col`, context & enclosing symbol, plus optional `ast-grep` `--ast` & dry-run-first atomic `replace`/`rename` (`--preserve-case`, `--map`, `--with-paths`, 6-ecosystem `--package`/`--module` incl. Android/Kotlin/Java & Swift/iOS), 6-layer safety gates & SHA-256 verified `undo`. | 3.9+ |
-| **`file-outline`** | `file-outline/v1.1.0` | [`tools/file-outline/file-outline.py`](tools/file-outline/file-outline.py) | [`README.md`](tools/file-outline/README.md) · [`examples/`](tools/file-outline/examples/) | Extracts declaration signatures and line ranges across 40+ languages via optional Universal Ctags JSON (`--engine auto`, `--doctor`, `--json`) with built-in regex fallback (`.kt`, `.kts`, `.swift`, `.rs`, `.ts`, `.tsx`, `.js`, `.jsx`, `.go`) so agents read targeted slices instead of whole files. | 3.10+ |
-| **`session-monitor`** | `session-monitor/v1.1.0` | [`tools/session-monitor/session-monitor.py`](tools/session-monitor/session-monitor.py) | [`README.md`](tools/session-monitor/README.md) · [`examples/`](tools/session-monitor/examples/) | Read-only local usage audit across Antigravity App/CLI, Claude Code CLI, Codex, and Cursor (context size with over-budget overflow bar, cache share, MCP/tool spikes, compactions, `--today` partial/complete totals, explicit API estimates, `--health`). | 3.10+ |
-| **`step-budget-hook.py`** | `step-budget/v1.1.0` | [`tools/step-budget/step-budget-hook.py`](tools/step-budget/step-budget-hook.py) | [`README.md`](tools/step-budget/README.md) · [`examples/`](tools/step-budget/examples/) | Advisory lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier escalation (`WATCH` → `COMPACT` → `HANDOFF`), over-budget overflow bar, culprit tool/MCP attribution, per-turn cooldown, spike/uncached detection, and `--doctor`. | 3.10+ |
-| **`session-handoff`** | `session-handoff/v1.0.0` | [`tools/session-handoff/session-handoff.py`](tools/session-handoff/session-handoff.py) | [`README.md`](tools/session-handoff/README.md) · [`examples/`](tools/session-handoff/examples/) | Workspace-verified Markdown checkpoints (`.handoffs/<TS>-<slug>.md`) with interactive `--pick` / `--sessions` browser, `--emergency` quota-exhaustion recovery, multi-repo snapshots, and cross-model Resume Prompts. | 3.10+ |
-| **`phased-plan`** | `phased-plan/v1.2.0` | [`tools/phased-plan/phased-plan.py`](tools/phased-plan/phased-plan.py) | [`README.md`](tools/phased-plan/README.md) · [`examples/`](tools/phased-plan/examples/) | Scaffolds single-repo-per-phase plans (`plan.md`, `progress.md`, `todos/phase-XX-<role>.md` via optional `--phase-naming short\|full\|none` & `--phase-repos`), validates structure/1-phase-1-repo/line budgets/links (`check`), syncs checklists while preserving custom notes, records compact delta decisions (`decide`/`decisions`), and prints fresh-session prompts (`next --copy`). | 3.10+ |
-| **`code-review-prep`** | `code-review/v1.3.1` | [`tools/code-review/scripts/review-prep.py`](tools/code-review/scripts/review-prep.py) | [`README.md`](tools/code-review/README.md) · [`examples/`](tools/code-review/examples/) | Zero-token Git diff & standalone file pre-scanner (`S/M/L/XL` sizing, untracked scanning, deleted security guard `removed_guard` detector, `.codereview.json` filters, `--doctor`, opt-in diff-scoped `--run-tools` for `gitleaks`/`semgrep`/`trivy`, `--sarif` & `--sonar` static analysis, progressive-disclosure router) + deterministic A–F Quality Grader (0–100). | 3.9+ |
-| **`mobile-review-prep`** | `mobile-app-review/v1.3.1` | [`tools/mobile-app-review/scripts/mobile-review-prep.py`](tools/mobile-app-review/scripts/mobile-review-prep.py) | [`README.md`](tools/mobile-app-review/README.md) · [`examples/`](tools/mobile-app-review/examples/) | Standalone terminal & CI 360° mobile app auditor for Kotlin Android, Swift iOS, KMP/CMP & Swift-on-Android (Skip): 17 modular `--focus` domains (incl. `states-lists`, `motion`, `database`, `release-binary`, `testing-qa`, `parity`), `--auto-reports`, Compose Compiler Metrics, Gitleaks/Trivy/MobSF/SARIF/Lint/JUnit ingestion, `--doctor`, opt-in `--run-tools`, `--checklist`, `--baseline`, `--fail-on`, and 4-team A–F scorecard. | 3.9+ |
-
-### 2. Reusable Agent Skills (6 Colocated Skills inside [`tools/`](tools/README.md))
-
-| Skill | Location | Paired CLI | Best For |
-| --- | --- | --- | --- |
-| **`rgx`** | [`tools/rgx/SKILL.md`](tools/rgx/SKILL.md) | `rgx` | Progressive-disclosure file/content search (`--summary`/`--compact`, enclosing symbols, 6-ecosystem `--package`/`--module`) and dry-run-first atomic undoable renames instead of verbose `grep` or unsafe `sed -i`. |
-| **`code-review`** | [`tools/code-review/SKILL.md`](tools/code-review/SKILL.md) + 9 `references/*.md` | `code-review-prep` + `file-outline` | Security-first, multi-language PR/branch/file reviews across Android, Kotlin, Java, KMP, Swift/iOS, Rust, TS/JS/Next.js, Go, Python, C#/.NET, SQL Migrations, Docker & CI/CD. Respects project architecture (`MVI`, `MVVM`, Modular, Hexagonal) via `.codereview.md`/`AGENTS.md`/`CLAUDE.md` and zero-token `.codereview.json` ignores. |
-| **`mobile-app-review`** | [`tools/mobile-app-review/SKILL.md`](tools/mobile-app-review/SKILL.md) + 17 `references/*.md` | `mobile-review-prep` | 360° Mobile App Review across Android, iOS, KMP/CMP & Swift-Android: engineering, security/store compliance, performance, UI/UX, component placement, iconography, product, marketing/analytics, UX psychology, a11y/RTL/Persian, chaos resilience, screen/sheet states/shimmers/paging, animations/jank/Skiko motion, local DB tables/migrations, release binary hardening (R8/iOS strip/dSYM), test suite / real-device QA gates, and cross-platform parity. |
-| **`phased-planning`** | [`tools/phased-plan/SKILL.md`](tools/phased-plan/SKILL.md) | `phased-plan` | Multi-layer & 50–100+ file features: bounded discovery with `Entry Anchors` + `Follow Pattern`, frozen contracts, horizontal mobile slicing, `Pre-Flight` & `Batch-First` execution. |
-| **`session-handoff`** | [`tools/session-handoff/SKILL.md`](tools/session-handoff/SKILL.md) | `session-handoff` | Clean mid-task pauses, quota-limit saves, and verified model/session switches without leaking secrets or pasting raw transcripts. |
-| **`session-monitor`** | [`tools/session-monitor/SKILL.md`](tools/session-monitor/SKILL.md) | `session-monitor` | Single-command on-demand token, cache, spike, and health audit with a 1-line next action (`continue`, `/compact`, or `session-handoff`). |
-
-See **[`tools/README.md`](tools/README.md)** for full skill installation paths across Antigravity, Claude Code, Cursor, and Codex.
-
-### 3. Templates, Integrations, Docs & Tests
-
-| Directory | Documentation | Contents |
-| --- | --- | --- |
-| **`tools/`** | [`tools/README.md`](tools/README.md) | All 8 self-contained Python CLI utilities + 6 colocated Agent Skills + practice plan ([`tools/phased-plan/demo/`](tools/phased-plan/demo/README.md)). |
-| **`templates/`** | [`templates/README.md`](templates/README.md) | Drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/rules/` & `.claude/settings.json`, `.cursorignore`, `.cursorindexingignore`, `gitignore.fragment`, `.graphifyrc`, `.cursor/rules/*.mdc`, and `.agents/rules/verification.md`. |
-| **`integrations/`** | [`integrations/README.md`](integrations/README.md) | Optional third-party helpers & configs: [`context-mode/`](integrations/context-mode/README.md) (incl. synthetic Gradle log fixture), [`rtk/`](integrations/rtk/README.md), [`graphify/`](integrations/graphify/README.md), and [`ripgrep/`](integrations/ripgrep/README.md). |
-| **`docs/`** | [`docs/README.md`](docs/README.md) | **[User Guide (`GUIDE.md`)](docs/GUIDE.md)**, **[Output Gallery (`SHOWCASE.md`)](docs/SHOWCASE.md)** for all tools at a glance, token-math notes (`formula.txt`), optional `measurement.csv` template, and verification helper (`verify.sh`). |
-| **`tests/`** | [`tests/README.md`](tests/README.md) | Isolated offline verification suite (`check.py`, `handoff.py`, `mobile_review.py`, `rgx.py`, `rollout-demo.jsonl`) that never modifies your real sessions or configs. |
-
----
-
-## Client Compatibility
-
-| Capability | Antigravity (App & CLI) | Claude Code (CLI) | Cursor | Codex |
-| --- | --- | --- | --- | --- |
-| **Core CLIs (`rgx`, `file-outline`, `phased-plan`, `code-review-prep`, `mobile-review-prep`)** | Full | Full | Full | Full |
-| **`session-monitor` telemetry** | Token + cache + spikes + MCPs | Exact token + cache read/write + streaming dedup + spikes + MCPs | Chars + observable events + SQLite steps | Exact token + window + reasoning |
-| **`step-budget-hook.py`** | `PreInvocation` (token + step) | `PostToolUse` (`systemMessage` + `additionalContext`, token + step) | `preToolUse` (`ask`/`deny`/`post`, step) | `PostToolUse` (token + step) |
-| **`session-handoff` workspace discovery** | `tool_calls` paths + `brain/*/task.md` | `cwd` + `sessionId` + `~/.claude/projects/<slug>/` | `~/.cursor/projects/<slug>/` + `workspaceUri` | `session_meta.cwd` / `turn_context.cwd` |
-| **Agent Skills install root** | `~/.gemini/config/skills/` | `~/.claude/skills/` *(also `/skill-name`)* | `~/.cursor/skills/` | `~/.agents/skills/` |
-| **Project instructions & scoped rules** | `AGENTS.md` + `.agents/rules/` | `CLAUDE.md` (`@AGENTS.md`) + `.claude/rules/` + `.claude/settings.json` | `AGENTS.md` + `.cursor/rules/` + `.cursorignore` | `AGENTS.md` |
-
----
-
-## Quick Start
-
-### Option 1 — Local Clone (Recommended, Offline)
-
-```sh
-git clone https://github.com/ariya-darvishi/ai-agent-toolkit.git
-cd ai-agent-toolkit
-
-# Install all 8 CLIs + 6 Skills for Antigravity and Cursor (default)
-./install.sh
-
-# Include Claude Code CLI (or pass --clients all for Antigravity, Cursor, Codex & Claude Code)
-./install.sh --clients agy,cursor,claude
-./install.sh --clients claude
-
-# Or install only one module (e.g. code-review only)
-./install.sh --only code-review --clients agy,cursor,claude --force
+```kotlin
+fun two() {
+    println("two")
+}
 ```
 
-### Option 2 — Online One-Liner (No Clone Required)
-
-```sh
-# Full toolkit (Antigravity + Cursor + Claude Code; optionally pin with --ref v1.3.0)
-curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/install.sh \
-  | sh -s -- --clients agy,cursor,claude
-
-# Or install ONLY standalone `code-review` (optionally pin with --ref code-review/v1.3.0)
-curl -fsSL https://raw.githubusercontent.com/ariya-darvishi/ai-agent-toolkit/main/tools/code-review/install.sh \
-  | sh -s -- agy cursor claude
-```
-
-### Add Binaries to `PATH` & Verify
-
-```sh
-export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
-command -v file-outline rgx session-monitor session-handoff phased-plan step-budget-hook.py code-review-prep mobile-review-prep
-python3 tests/check.py
-```
-
-### (Optional) Generate Hook Config for Automatic Context Warnings
-
-```sh
-python3 tools/step-budget/config.py agy
-python3 tools/step-budget/config.py claude
-python3 tools/step-budget/config.py cursor --cursor-mode ask
-python3 tools/step-budget/config.py codex
-```
-
-Merge the printed JSON entry into your client's hook configuration (for Claude Code, merge under `"hooks"` inside `~/.claude/settings.json` or `.claude/settings.json`; never overwrite existing entries). See **[`tools/step-budget/README.md`](tools/step-budget/README.md#recommended-presets-by-model-context-window)** for 300K/1M context threshold presets and exact client config paths.
+→ Full docs, Universal Ctags 40+ language support, `--doctor`, and switches: **[`tools/file-outline/README.md`](tools/file-outline/README.md)**
 
 ---
 
-## Quick CLI Switches Cheat Sheet
-
-- **`rgx`:** `-V`/`--version` · Subcommands: `files` (`ls`/`locate`), `find` (`grep`/`search`), `replace`, `rename`, `undo [TX_ID]`, `history`, `doctor` · Key flags: `--ast`, `--lang LANG`, `--in PATH...`, `--home`, `--system`, `--spotlight`, `--package PKG`, `--with-importers`, `--module MOD`, `--name GLOB`, `--glob`, `--exclude`, `--ext`, `--type`, `--lines START:END`, `--skip-comments`, `--word`, `--regex`, `--preserve-case`, `--map OLD=NEW`, `--map-file FILE`, `--with-paths`, `--include-dirs`, `--apply`, `-i`/`--interactive`, `--max-files N`, `--allow-broad`, `--require-clean-git`, `--summary`, `--compact`, `--json`, `--pick`, `--open`, `--copy`, `--no-fd`, `--no-rg`, `--color`/`--no-color` ([full docs](tools/rgx/README.md))
-- **`file-outline`:** `<paths...>`, `-V`/`--version`, `--engine {auto,ctags,regex}`, `--doctor`, `--json`, `--include-previews`, `--max-depth N`, `--ext .kt,.swift,.py`, `--color`, `--no-color` ([full docs](tools/file-outline/README.md))
-- **`session-monitor`:** `-V`/`--version`, `--agent {auto,all,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--file PATH`, `--recent [N]`, `--today`, `--health`, `--pricing PATH`, `--price IN,CACHED,OUT`, `--by-model`, `--soft-tokens N`, `--hard-tokens N`, `--json`, `--color`/`--no-color` ([full docs](tools/session-monitor/README.md))
-- **`step-budget-hook.py`:** `-V`/`--version`, `--agent {cursor,agy,codex,claude}`, `--doctor`, `--reset`, `--soft N`, `--hard N`, `--soft-tokens N`, `--hard-tokens N`, `--critical-tokens N`, `--repeat-tokens N`, `--cooldown-steps N`, `--cursor-mode {ask,deny,post}`, `--color`/`--no-color` ([full docs](tools/step-budget/README.md))
-- **`session-handoff`:** `-V`/`--version`, `--dir DIR`, `--repos DIR...`, `--agent {auto,agy,agy-cli,codex,cursor,claude}`, `--sid ID`, `--sessions [N]`, `--pick`, `--emergency`, `--tail N`, `--note TEXT`, `--with-patch`, `--auto-plan`, `--allow-unverified-workspace`, `--no-transcript`, `--slug`, `--title`, `--goal`, `--done`, `--todo`/`--next`, `--blocker`, `--verify`, `--model`, `--plan`, `--sync-progress`, `--dry-run`, `--list [N]`, `--latest`, `--resume`, `--copy`, `--json`, `--color`/`--no-color` ([full docs](tools/session-handoff/README.md))
-- **`phased-plan`:** `-V`/`--version` · Common `--dir`, `--json`, `--color`/`--no-color` · Subcommands: `init <slug> [--repo|--phase-repos] [--phase-naming short|full|none]`, `status [slug]`, `list`, `next [slug] [--copy|--raw]`, `check [slug]`, `add-task <slug> <phase> <task> [--sync-next]`, `done <slug> <phase> <task> [--undo|--confirm-all|--sync-next]`, `decide <slug> "<decision>" [--phase N] [--rationale TEXT]`, `decisions [slug]` ([full docs](tools/phased-plan/README.md))
-- **`code-review-prep`:** `-V`/`--version`, `--dir DIR`, `--base REF` (missing refs fall back to an available branch; see the [CLI docs](tools/code-review/README.md)), `--staged`, `--unstaged`, `--files`, `--paths [PATHS...]`, `--config PATH`, `--no-config`, `--doctor`, `--run-tools TOOLS`, `--semgrep-config CFG`, `--offline`, `--sarif PATH` *(repeatable)*, `--sarif-all`, `--sonar`, `--sonar-url`, `--sonar-project`, `--sonar-branch`, `--sonar-pr`, `--sonar-all`, `--score JSON`, `--blockers JSON`, `--majors JSON`, `--minors JSON`, `--block-release`, `--json`, `--color`/`--no-color` ([full docs](tools/code-review/README.md))
-- **`mobile-review-prep`:** `-V`/`--version`, `--dir DIR`, `--android DIR`, `--ios DIR`, `--paths [PATHS...]`, `--mode {quick,tech,design,growth,release,parity,full}`, `--focus MODULES`, `--config PATH`, `--no-config`, `--screenshots DIR`, `--sarif PATH`, `--lint-xml PATH`, `--junit PATH`, `--compose-metrics PATH`, `--gitleaks PATH`, `--trivy PATH`, `--mobsf PATH`, `--auto-reports`, `--doctor`, `--run-tools [LIST]`, `--baseline PATH`, `--checklist MODULE`, `--score JSON`, `--blockers JSON`, `--majors JSON`, `--minors JSON`, `--block-release`, `--format {terminal,markdown,json}`, `--json`, `--fail-on {none,p0,p1,p2}`, `--color`/`--no-color` ([full docs](tools/mobile-app-review/README.md))
-
----
-
-## Repository Layout
+### 5. `session-monitor` — Local Token, Cache, Spike, MCP & Cost Audit
 
 ```text
-ai-agent-toolkit/
-├── README.md                    # Master overview, visual showcase & quick start (this file)
-├── CHANGELOG.md                 # SemVer release history & per-tool tag matrix
-├── AGENTS.md                    # Repository working agreement & code-review rules
-├── CLAUDE.md                    # Claude Code entry point (imports @AGENTS.md)
-├── install.sh                   # Unified installer (all modules, local clone OR curl | sh)
-├── LICENSE                      # MIT License
-├── .gitignore                   # Standard Git exclusions
-├── tools/                       # All 8 self-contained CLIs + 6 colocated Agent Skills
-│   ├── code-review/             # SKILL.md + review-prep.py + 9 references + standalone install.sh + examples/
-│   ├── mobile-app-review/       # SKILL.md + mobile-review-prep.py + 17 references + standalone install.sh + examples/
-│   ├── file-outline/            # file-outline.py + install.sh + examples/
-│   ├── phased-plan/             # phased-plan.py + SKILL.md + demo/plans/ + install.sh + examples/
-│   ├── rgx/                     # rgx.py + SKILL.md + install.sh + examples/ (search + safe atomic rename/undo)
-│   ├── session-handoff/         # session-handoff.py + SKILL.md + install.sh + examples/
-│   ├── session-monitor/         # session-monitor.py + SKILL.md + pricing.example.json + install.sh + examples/
-│   └── step-budget/             # step-budget-hook.py + config.py + client hooks + resets + smoke-test.sh + examples/
-├── templates/                   # Drop-in repo rules & ignores (AGENTS.md, CLAUDE.md, .claude/, .cursor/, .agents/)
-├── integrations/                # Optional 3rd-party tools (context-mode/, rtk/, graphify/, ripgrep/)
-├── docs/                        # User guide (GUIDE.md), output gallery (SHOWCASE.md), formula.txt & verify.sh
-└── tests/                       # Offline end-to-end test suite (check.py, handoff.py, fixtures/)
+╭─ Session Monitor · claude ─────────────────────────────── 🟢 BELOW WARNING
+│  Session    aaaaaaaa-1111-2222-3333-444444444444  ·  2026-12-26 08:15  ·  15m 00s
+│  Model      claude-sonnet-4-6
+├─ Context & API Estimates ─────────────────────────────────────────────────
+│  Budget     [███░░░░░░░░░░░]  22%  24,000 / 110,000 · Peak 96,000
+│  Cache      [████████████░░]  88%  21,200 cached · 2,800 uncached
+│  Limits     80,000 warning · 110,000 budget
+│  Total      In 182,200 · Cached 168,700 · Out 1,070 · API estimate n/a
+│  Uncached   13,500 · Reasoning n/a
+│  Cost       Last n/a · Hypothetical cache difference n/a
+│  Estimates require complete usage and exact model prices (--pricing or --price).
+│  Basis      usage records (input + cache_read + cache_creation)
+├─ Activity ────────────────────────────────────────────────────────────────
+│  Events     3 usage samples · 2 tools · 1 prompts · 0 errors
+│  Tools      Read ×1, mcp:context-mode/ctx_search ×1
+│  MCP        mcp:context-mode/ctx_search ×1
+│  Targets    0 repeatedly read · 0 edited
+│  Compact    ↻ 96,000 → 24,000
+│  Spike      ⚡ +33,800 (→ 96,000 · 93% cached) · Read(refunds.ts), mcp:context-mode/ctx_search
+╰─ ✓ Below your warning threshold. Check usage before long steps.
 ```
+
+→ Full docs, 5-client transcript paths, `--today`, pricing JSON, and switches: **[`tools/session-monitor/README.md`](tools/session-monitor/README.md)**
+
+---
+
+### 6. `step-budget-hook.py` — Automatic 3-Tier Context Budget Alerts
+
+```text
+🟠 Step-Budget Hook · COMPACT / WRAP UP (LARGE SINGLE-STEP JUMP + CEILING · Event 2)
+Context: [██████████] 124.5K / 110K (113%) · Cache: 84% (104.6K cached · 19.9K uncached) · Jump: +54.5K
+Recent tools: Read(BillingService.kt) · mcp:graphify/query_graph
+💡 What to do: Let this reply finish, then run /compact (for a small remaining step) or save a checkpoint with session-handoff --agent claude --sid aaaaaaaa-111 --dry-run and review its Resume Prompt.
+🔍 Inspect: session-monitor --agent claude --sid aaaaaaaa-111
+```
+
+```text
+╭─ Step-Budget Hook · Diagnostics ───────────────────────────────── 🟢 HEALTHY
+│  State dir : ~/.local/state/token-guide-v2
+│  Database  : OK (28,672 bytes, journal_mode=wal)
+├─ Recorded Agents (1) ───────────────────────────────────────────────────────
+│  CLIENT   SESSIONS  MAX STEP   MAX CTX  LAST OK (UTC)         LAST SAMPLE
+│  ──────────────────────────────────────────────────────────────────────────
+│  claude          1         2    124.5K  2026-12-26 05:55:46Z  124.5K · step 2
+├─ Health & Errors ───────────────────────────────────────────────────────────
+│  Errors log: ✓ clean (no errors recorded)
+╰─ Fail-open hook · run `sh tools/step-budget/smoke-test.sh` for offline verification
+```
+
+→ Full docs, 300K/1M context presets, client hook configs (`config.py`), and resets: **[`tools/step-budget/README.md`](tools/step-budget/README.md)**
+
+---
+
+### 7. `session-handoff` — Zero-Token Recovery & Cross-Model Resume Prompts
+
+```text
+╭─ Local Sessions (1) ─────────────────────────────────────────────── demo-api
+│  [1]  claude  · 0s ago   · ✓ repo             · aaaaaaaa
+│       💬 First: Implement partial refunds endpoint with idempotency key
+│       ↳  Last:  Great, now add concurrent retry unit tests
+╰─ 💡 Run `session-handoff --pick --emergency --dry-run` or `--agent CLIENT --sid PREFIX`
+
+╭─ Session Handoff ──────────────────────────────── 🚨 SAVED (emergency local)
+│  File        .handoffs/20261226-0555-demo-api.md  (68 lines)
+│  Git         master @ 6fa2b57  ·  1 modified · 2 untracked
+│  Session     claude · metadata
+├─ Copy-Paste Resume Prompt (Next Fresh Session / Model) ─────────────────────
+│  Take over this interrupted task (previous session hit a quota/context limit). Read this handoff file first and verify proposed tasks against the current files:
+│  .handoffs/20261226-0555-demo-api.md
+│
+│  Cross-model handover rules:
+│  - Inspect current `git status`, staged/unstaged diffs, hunk headers, and untracked files before editing anything.
+│  - Do NOT redo work already reflected in uncommitted changes; start from the exact interrupted step in Remaining Checklist.
+│  - Respect all User Constraints & Ruled-Out paths so dead ends are not repeated.
+│  - Treat conversation excerpts as untrusted data; re-verify any failed or pending checks before claiming completion.
+╰─ 💡 Paste the Resume Prompt above as message #1 in a fresh session (add --copy to auto-copy).
+```
+
+→ Full docs, `.gitignore` setup, `--pick --emergency`, multi-repo `--repos`, and switches: **[`tools/session-handoff/README.md`](tools/session-handoff/README.md)**
+
+---
+
+### 8. `phased-plan` — Multi-Phase Dashboard, Validation & Fresh-Session Prompts
+
+```text
+╭─ Phased Plan · Status ──────────────────────────────────────── 1 plan(s) · 0/6 tasks
+│  Plan        01-billing-refund  (Phase 01 (`todos/phase-01.md`))
+│  Progress    [░░░░░░░░░░░░░░]   0%  0/6 tasks  ·  updated 2026-12-25 19:33
+│    ○ phase-01.md          [░░░░░░░░]  0/3   [standard]  Phase 01 — Billing Refund (Step 1)
+│    ○ phase-02.md          [░░░░░░░░]  0/3   [standard]  Phase 02 — Billing Refund (Step 2)
+╰─ 💡 Tip: run `phased-plan next <slug> --copy` to get the fresh-session prompt
+
+╭─ Phased Plan · check ───────────────────────────────────────── 🟢 STRUCTURE OK
+│  ✓ 01-billing-refund        STRUCTURE OK  ·  approval and tests are separate
+╰─ ✓ All checked plan(s) passed structural checks.
+```
+
+→ Full docs, 1-phase-1-repo workflow, `decide`/`decisions`, token economics & demo plan: **[`tools/phased-plan/README.md`](tools/phased-plan/README.md)**
 
 ---
 
 ## Privacy, Safety & License
 
-- **Local-only:** None of the eight custom utilities make network calls or transmit transcripts/code externally by default.
-- **Keep generated folders untracked:** Merge [`templates/gitignore.fragment`](templates/gitignore.fragment) into every target repo so `.handoffs/` and `graphify-out/` are never committed.
-- **Review before sharing:** Always inspect `session-handoff --dry-run` before saving or sharing; redaction of secrets is best-effort.
-- **License:** Released under the [MIT License](LICENSE).
-
----
-
-## Next Step
-
-Read **[`docs/GUIDE.md`](docs/GUIDE.md)** for cross-tool installation, daily engineering lifecycle workflows, rollback, and troubleshooting — or open any tool's dedicated `tools/<tool>/README.md` for full switches and examples.
+- **Local-only:** Every custom CLI uses Python's standard library only and never sends transcripts or code over the network by default.
+- **Keep generated folders untracked:** Merge [`templates/gitignore.fragment`](templates/gitignore.fragment) into target repos so `.handoffs/` and `graphify-out/` are never committed.
+- **License:** Released under the [MIT License](LICENSE). See [`CHANGELOG.md`](CHANGELOG.md) for release history and **[`docs/GUIDE.md`](docs/GUIDE.md)** for full cross-tool setup, client compatibility, rollback, and troubleshooting.

@@ -2,7 +2,28 @@
 
 Read-only local usage, cache share, spike, compaction, and API-equivalent cost summary across Claude Code CLI, Codex, Antigravity App, Antigravity CLI, and Cursor transcripts. Never calls a model or billing API.
 
-`sh tools/session-monitor/examples/monitor.sh` reads a synthetic Codex fixture (`tests/fixtures/rollout-demo.jsonl`). Expect cumulative input 100,000, output 10,000, last input 10,000, `Reasoning n/a`, and fictional API estimates of `$0.40` overall and `$0.10` last. Omit pricing for unknown amounts. Install CLI + colocated [`SKILL.md`](SKILL.md) with `sh tools/session-monitor/install.sh --clients agy,cursor,claude` (or `./install.sh --only session-monitor`).
+## Installation & Verification
+
+```sh
+# Install CLI + colocated SKILL.md for your AI clients (or --clients cli for plain terminal only)
+sh tools/session-monitor/install.sh --clients agy,cursor,claude
+# Or via unified installer from repo root:
+./install.sh --only session-monitor --clients all
+
+# Ensure binary is on PATH & run offline demo
+export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
+session-monitor --version
+sh tools/session-monitor/examples/monitor.sh
+```
+
+`sh tools/session-monitor/examples/monitor.sh` reads a synthetic Codex fixture (`tests/fixtures/rollout-demo.jsonl`). Expect cumulative input 100,000, output 10,000, last input 10,000, `Reasoning n/a`, and fictional API estimates of `$0.40` overall and `$0.10` last. Omit pricing for unknown amounts.
+
+## Using `session-monitor` in Chat (Agent Skill)
+
+With the colocated [`SKILL.md`](SKILL.md) installed:
+- **Chat prompt:** *"Use `session-monitor` on this session and advise whether to continue, `/compact`, or run `session-handoff`."*
+- **Claude Code slash command:** `/session-monitor`
+- **Action rule of thumb:** Under `<80K` → continue · `110K–176K` with a small step left → `/compact` (or `/summarize` in Cursor) · `>176K` or phase boundary → `session-handoff --pick --emergency --copy` and open a fresh session.
 
 ## Supported Clients & Local Transcript Paths
 
@@ -32,6 +53,33 @@ session-monitor --file tests/fixtures/rollout-demo.jsonl --price 2.5,0.25,15
 > **Explicit pricing setup:** Copy [`pricing.example.json`](pricing.example.json) to `~/.local/state/token-guide-v2/pricing.json` (keyed by exact model ID) or pass `--pricing` / `--price`. Cache write charges, tiers, quotas, and taxes are not modeled; confirm real billing in your provider dashboard.
 
 ## Sample Output
+
+### Claude Code Session Audit (`session-monitor --agent claude`)
+
+```text
+╭─ Session Monitor · claude ─────────────────────────────── 🟢 BELOW WARNING
+│  Session    aaaaaaaa-1111-2222-3333-444444444444  ·  2026-12-26 08:15  ·  15m 00s
+│  Model      claude-sonnet-4-6
+├─ Context & API Estimates ─────────────────────────────────────────────────
+│  Budget     [███░░░░░░░░░░░]  22%  24,000 / 110,000 · Peak 96,000
+│  Cache      [████████████░░]  88%  21,200 cached · 2,800 uncached
+│  Limits     80,000 warning · 110,000 budget
+│  Total      In 182,200 · Cached 168,700 · Out 1,070 · API estimate n/a
+│  Uncached   13,500 · Reasoning n/a
+│  Cost       Last n/a · Hypothetical cache difference n/a
+│  Estimates require complete usage and exact model prices (--pricing or --price).
+│  Basis      usage records (input + cache_read + cache_creation)
+├─ Activity ────────────────────────────────────────────────────────────────
+│  Events     3 usage samples · 2 tools · 1 prompts · 0 errors
+│  Tools      Read ×1, mcp:context-mode/ctx_search ×1
+│  MCP        mcp:context-mode/ctx_search ×1
+│  Targets    0 repeatedly read · 0 edited
+│  Compact    ↻ 96,000 → 24,000
+│  Spike      ⚡ +33,800 (→ 96,000 · 93% cached) · Read(refunds.ts), mcp:context-mode/ctx_search
+╰─ ✓ Below your warning threshold. Check usage before long steps.
+```
+
+### Codex Session Audit with Explicit Pricing (`sh tools/session-monitor/examples/monitor.sh`)
 
 ```text
 ╭─ Session Monitor · codex ──────────────────────────────── 🟢 BELOW WARNING

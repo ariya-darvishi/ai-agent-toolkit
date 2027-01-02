@@ -2,7 +2,27 @@
 
 Local Phased-Planning CLI for scaffolding multi-phase plans, checking structure and relative links, tracking checklists, synchronizing `progress.md`, and generating ready-to-paste fresh-session prompts. Zero model or network calls.
 
-Run `sh tools/phased-plan/examples/plan-read.sh` to inspect the bundled fictional example ([`demo/plans/01-billing-refund`](demo/README.md)). Install CLI + colocated [`SKILL.md`](SKILL.md) (`phased-planning`) via `sh tools/phased-plan/install.sh --clients agy,cursor,claude`.
+## Installation & Verification
+
+```sh
+# Install CLI + colocated SKILL.md (`phased-planning`) for your AI clients
+sh tools/phased-plan/install.sh --clients agy,cursor,claude
+# Or via unified installer from repo root:
+./install.sh --only phased-plan --clients all
+
+# Ensure binary is on PATH & inspect the bundled demo plan
+export PATH="$HOME/.local/share/token-guide-v2/bin:$HOME/.local/bin:$PATH"
+phased-plan --version
+sh tools/phased-plan/examples/plan-read.sh
+```
+
+Run `sh tools/phased-plan/examples/plan-read.sh` to inspect the bundled fictional example ([`demo/plans/01-billing-refund`](demo/README.md)).
+
+## Using `phased-planning` in Chat (Agent Skill)
+
+With the colocated [`SKILL.md`](SKILL.md) installed:
+- **Chat prompt:** *"Use `phased-planning` to plan [feature] across [repos]. Do not edit product code yet. Freeze contracts, Entry Anchors, Follow Pattern, verification commands, and list open questions."*
+- **Claude Code slash command:** `/phased-planning`
 
 ## Sample Output (`status` & `check`)
 
@@ -135,3 +155,4 @@ Never spend a follow-up agent turn at the end of a phase just to check off tasks
 - Custom user-written `Next Exact Action` text in `progress.md` is preserved automatically during `done` and `add-task` unless `--sync-next` is passed.
 - `--undo` recalculates checklist counts from TODO files and is not a snapshot rollback of earlier `progress.md` prose; use Git to revert arbitrary text changes.
 - For 50–100+ file features (e.g. full-stack mobile changes spanning endpoints, design system, screens, and multiple locales), split horizontally into 4–6 independently buildable phases of 8–15 files each, annotate existing `Exact Files` with `Entry Anchors` (`path/file :: symbol()`), and specify one `Follow Pattern` exemplar per TODO so fresh sessions jump directly to the target code.
+- **Troubleshooting `phased-plan check`:** `REVIEW` means unfilled `TBD` / `Draft` markers remain or `## Handoff` exceeds 8 non-blank lines; `ERROR` (exit `1`) means broken relative links, missing sections, or a phase targeting multiple repositories (split so 1 phase = 1 repo).
