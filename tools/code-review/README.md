@@ -449,32 +449,16 @@ To achieve the **highest review precision at the lowest token cost**, follow thi
 
 #### Ordered 5-Step Sequence (Start to Merge)
 
-1. **Run 0-token prep + verification in your terminal** (copy straight to clipboard on macOS with `pbcopy`, or pipe to a file; omit `#` comments when pasting into interactive macOS `zsh` unless `setopt interactivecomments` is enabled):
+1. **Run 0-token prep + verification in your terminal with `cr-prep`:**
    ```sh
-   # Rust
-   {
-     echo "=== CODE-REVIEW-PREP ==="
-     code-review-prep --no-color                                # or: --base dev --run-tools auto --offline --no-color
-     echo "=== VERIFY ==="
-     cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && echo "FMT+CLIPPY: PASS"
-   } | pbcopy
-
-   # Kotlin / Android / KMP
-   {
-     echo "=== CODE-REVIEW-PREP ==="
-     code-review-prep --base dev --no-color
-     echo "=== VERIFY ==="
-     ./gradlew testDebugUnitTest --quiet && echo "TESTS: PASS"
-   } | pbcopy
-
-   # TypeScript / Next.js / Node
-   {
-     echo "=== CODE-REVIEW-PREP ==="
-     code-review-prep --base dev --no-color
-     echo "=== VERIFY ==="
-     npm run lint && npm test && echo "CHECKS: PASS"
-   } | pbcopy
+   cr-prep                          # default: standard (uncommitted; auto-falls back to @{u} when clean)
+   cr-prep --all                    # BOTH uncommitted AND unpushed commits (@{u})
+   cr-prep --all --base origin/dev  # BOTH uncommitted AND commits vs origin/dev
+   cr-prep quick                    # P0/P1 & security only
+   cr-prep deep --base origin/dev   # Multi-Lens + Critic Pass (L/XL financial/security/concurrency)
+   cr-prep --no-verify --staged     # staged changes only, skip checks
    ```
+   `cr-prep` auto-detects the stack (Rust / Kotlin / Node), runs `code-review-prep --no-color` + project checks, **prepends the matching English kickoff prompt**, copies everything to your clipboard (`pbcopy` / `wl-copy` / `xclip`), and prints a single confirmation line in the terminal.
 2. **Open a fresh session & pick the right model tier** (never review at the end of an 80K–120K+ coding session):
 
 | Diff Size & Risk | Mode (`default: standard`) | Recommended Model Tier | Why |
@@ -483,7 +467,7 @@ To achieve the **highest review precision at the lowest token cost**, follow thi
 | **`L` / `XL` or high-risk** (money/ledger, DB locks/transactions, Auth/JWT/JTI, migrations, concurrency) *(primary choice)* | `standard` or `deep` | **High / Strong** (e.g., Gemini High, Opus, Pro) | Traces cross-file side effects (`verify()` → `claim_jti`, lock ordering) without trusting function names; triggers Multi-Lens + Critic Pass (parallel subagents **only** on `XL`/>800 lines + security/money/SQL triggers; lighter model `flash`/`haiku`/`fast` for Tests/Scripts/Postman/Docs). |
 | **Final pre-release audit of ultra-critical changes** (ledger architecture, crypto/JWT protocol, multi-service concurrency — ~5% of PRs) | `deep` | **XHigh / Max-Reasoning** | Extra depth for irreversible financial, cryptographic, or data-integrity changes. |
 
-3. **Open the fresh session and paste in clipboard-safe order:** **first** press `Cmd+V` (`Ctrl+V`) to paste the terminal output from `pbcopy` (so copying the prompt below does not overwrite your clipboard), **then** put one of these short kickoff prompts **above** it and send:
+3. **Open the fresh session, press `Cmd+V` (`Ctrl+V`), and press `Enter`.** Because `cr-prep` already prepends the matching prompt above the `code-review-prep` output and verification status, you do **not** need to copy these separately (they are only needed if you ran `code-review-prep` manually):
    - **Standard *(default)*:**
      > *"Review this diff using `code-review` (`standard`). The `code-review-prep` output and check/test results are pasted below — **do not re-run them**. Load only the listed `references/*.md` and focus on `Retry/Lock`, `External Callers`, `External Callees`, and `removed_guard`."*
    - **Quick *(P0/P1 & security only, skips grade table)*:**
