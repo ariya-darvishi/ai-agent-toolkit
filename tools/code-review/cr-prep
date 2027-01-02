@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+MODE="standard"
+RUN_VERIFY=1
+INCLUDE_ALL=0
+PREP_ARGS=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    standard|quick|deep)
+      MODE="$1"
+      shift
+      ;;
+    --no-verify)
+      RUN_VERIFY=0
+      shift
+      ;;
+    --all)
+      INCLUDE_ALL=1
+      shift
+      ;;
+    -h|--help)
+      cat <<'EOF'
+Usage: cr-prep [standard|quick|deep] [--all] [--no-verify] [code-review-prep flags...]
+
+Runs `code-review-prep --no-color` plus auto-detected project checks
+(Rust / Kotlin / Node), prepends the matching code-review prompt, and
+copies everything straight to your clipboard (0 tokens).
+
+Examples:
+  cr-prep                  # uncommitted (auto-falls back to @{u} when clean)
+  cr-prep --all            # BOTH uncommitted AND unpushed commits (@{u})
+  cr-prep --all --base dev # BOTH uncommitted AND commits vs dev
+  cr-prep quick
+  cr-prep deep --base dev
+  cr-prep --no-verify --staged
+EOF
+      exit 0
+      ;;
+    *)
+      PREP_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+case "$MODE" in
+  quick)
+    PROMPT="Use code-review (quick) to check only P0/P1 and security risks in this diff. The code-review-prep output is below — do not re-run it."
+    ;;
+  deep)
+    PROMPT="Use code-review (deep) to review this diff with Multi-Lens and an Adversarial Critic Pass. The code-review-prep output and verification status are below — do not re-run them. Trace every External Callee and Retry/Lock path to its real definition."
+    ;;
+  *)
+    PROMPT="Use code-review (standard) to review this diff. The code-review-prep output and verification status are below — do not re-run them. Load only the listed references/*.md and focus on Retry/Lock, External Callers, External Callees, and removed_guard."
+    ;;
+esac
+
+STACK="unknown"
+VERIFY_CMD=""
+if [[ "$RUN_VERIFY" -eq 1 ]]; then
+  if [[ -f "Cargo.toml" ]]; then
+    STACK="rust"
+    VERIFY_CMD='cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && echo "FMT+CLIPPY: PASS"'
+  elif [[ -f "gradlew" || -f "build.gradle" || -f "build.gradle.kts" ]]; then
+    STACK="kotlin"
+    VERIFY_CMD='./gradlew testDebugUnitTest --quiet && echo "TESTS: PASS"'
+  elif [[ -f "package.json" ]]; then
+    STACK="node"
+    VERIFY_CMD='npm run lint && npm test && echo "CHECKS: PASS"'
+  fi
+fi
+
+if ! command -v code-review-prep >/dev/null 2>&1; then
+  echo "✗ code-review-prep not found on PATH." >&2
+  exit 1
+fi
+
+SCOPE="uncommitted"
+BASE_REF=""
+OTHER_ARGS=()
+i=0
+while [[ $i -lt ${#PREP_ARGS[@]} ]]; do
+  arg="${PREP_ARGS[$i]}"
+  case "$arg" in
+    --base)
+      if [[ $((i + 1)) -lt ${#PREP_ARGS[@]} ]]; then
+        BASE_REF="${PREP_ARGS[$((i + 1))]}"
+        i=$((i + 2))
+        continue
+      fi
+      ;;
+    --base=*)
+      BASE_REF="${arg#--base=}"
+      i=$((i + 1))
+      continue
+      ;;
+    --staged)
+      SCOPE="staged"
+      OTHER_ARGS+=("$arg")
+      i=$((i + 1))
+      continue
+      ;;
+  esac
+  OTHER_ARGS+=("$arg")
+  i=$((i + 1))
+done
+
+IN_GIT=0
+DIRTY=0
+UPSTREAM=""
+if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  IN_GIT=1
+  [[ -n "$(git status --porcelain 2>/dev/null)" ]] && DIRTY=1
+  if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+    UPSTREAM="$(git rev-parse --abbrev-ref '@{u}')"
+  fi
+fi
+
+if [[ "$INCLUDE_ALL" -eq 1 ]]; then
+  TARGET_BASE="${BASE_REF:-$UPSTREAM}"
+  if [[ -n "$TARGET_BASE" ]]; then
+    SCOPE="all (uncommitted + $TARGET_BASE)"
+  else
+    SCOPE="uncommitted (no upstream)"
+  fi
+elif [[ -n "$BASE_REF" ]]; then
+  SCOPE="base ($BASE_REF)"
+elif [[ "$SCOPE" == "uncommitted" && "$IN_GIT" -eq 1 && "$DIRTY" -eq 0 && -n "$UPSTREAM" ]]; then
+  BASE_REF="$UPSTREAM"
+  SCOPE="unpushed ($UPSTREAM)"
+fi
+
+TMP_FILE="$(mktemp)"
+trap 'rm -f "$TMP_FILE"' EXIT
+
+VERIFY_STATUS="SKIPPED"
+VERIFY_RC=0
+{
+  echo "$PROMPT"
+  echo
+  if [[ "$INCLUDE_ALL" -eq 1 ]]; then
+    TARGET_BASE="${BASE_REF:-$UPSTREAM}"
+    if [[ "$DIRTY" -eq 1 ]]; then
+      echo "=== CODE-REVIEW-PREP (uncommitted) ==="
+      code-review-prep --no-color "${OTHER_ARGS[@]+"${OTHER_ARGS[@]}"}"
+      echo
+    fi
+    if [[ -n "$TARGET_BASE" ]]; then
+      echo "=== CODE-REVIEW-PREP (unpushed vs $TARGET_BASE) ==="
+      code-review-prep --no-color --base "$TARGET_BASE" "${OTHER_ARGS[@]+"${OTHER_ARGS[@]}"}"
+    elif [[ "$DIRTY" -eq 0 ]]; then
+      echo "=== CODE-REVIEW-PREP ==="
+      code-review-prep --no-color "${OTHER_ARGS[@]+"${OTHER_ARGS[@]}"}"
+    fi
+  elif [[ -n "$BASE_REF" ]]; then
+    echo "=== CODE-REVIEW-PREP (base: $BASE_REF) ==="
+    code-review-prep --no-color --base "$BASE_REF" "${OTHER_ARGS[@]+"${OTHER_ARGS[@]}"}"
+  else
+    echo "=== CODE-REVIEW-PREP ==="
+    code-review-prep --no-color "${OTHER_ARGS[@]+"${OTHER_ARGS[@]}"}"
+  fi
+  echo
+  echo "=== VERIFY ($STACK) ==="
+  if [[ -n "$VERIFY_CMD" ]]; then
+    eval "$VERIFY_CMD"
+    VERIFY_RC=$?
+  else
+    echo "No auto-detected verify command (or --no-verify passed)."
+  fi
+} >"$TMP_FILE" 2>&1
+
+if [[ -n "$VERIFY_CMD" ]]; then
+  if [[ "$VERIFY_RC" -eq 0 ]]; then
+    VERIFY_STATUS="PASS"
+  else
+    VERIFY_STATUS="FAIL (exit $VERIFY_RC)"
+  fi
+fi
+
+CLIP_TOOL=""
+if command -v pbcopy >/dev/null 2>&1; then
+  pbcopy <"$TMP_FILE"
+  CLIP_TOOL="pbcopy"
+elif command -v wl-copy >/dev/null 2>&1; then
+  wl-copy <"$TMP_FILE"
+  CLIP_TOOL="wl-copy"
+elif command -v xclip >/dev/null 2>&1; then
+  xclip -selection clipboard <"$TMP_FILE"
+  CLIP_TOOL="xclip"
+fi
+
+BYTES="$(wc -c <"$TMP_FILE" | tr -d ' ')"
+
+if [[ -n "$CLIP_TOOL" ]]; then
+  if [[ "$VERIFY_RC" -eq 0 ]]; then
+    echo "✓ Copied to clipboard ($CLIP_TOOL, ${BYTES} bytes) · mode=${MODE} · scope=${SCOPE} · stack=${STACK} · verify=${VERIFY_STATUS}"
+    echo "  Next: open a new chat -> press Cmd+V -> Enter"
+  else
+    echo "⚠ Verify failed (${VERIFY_STATUS}), output copied to clipboard ($CLIP_TOOL, ${BYTES} bytes) · scope=${SCOPE}."
+    echo "  Fix the errors and re-run cr-prep, or paste into chat to inspect."
+  fi
+else
+  echo "⚠ No clipboard tool found (pbcopy/wl-copy/xclip). Saved output to: $TMP_FILE"
+  trap - EXIT
+fi
+
+exit "$VERIFY_RC"

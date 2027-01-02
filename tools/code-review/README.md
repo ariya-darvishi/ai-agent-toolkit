@@ -490,7 +490,11 @@ To achieve the **highest review precision at the lowest token cost**, follow thi
      > *"Review this diff using `code-review` (`quick`) for P0/P1 and security risks only. The `code-review-prep` output is pasted below — **do not re-run it**."*
    - **Deep *(L/XL financial/security/concurrency)*:**
      > *"Review this diff using `code-review` (`deep`) with Multi-Lens and an Adversarial Critic Pass. The `code-review-prep` output and check/test results are pasted below — **do not re-run them**. Trace every `External Callee` and `Retry/Lock` path to its real definition."*
-4. **Fix findings & run real tests:** Resolve `P0`/`P1` (and relevant `P2`) findings first, then execute the concrete missing edge-case tests in your terminal until green.
+4. **Fix findings & run real tests (choose same session vs. fresh session by context cost):**
+   - **Light review session (`< ~80K` context) & small delta (1–3 `P0`/`P1` items):** Fix directly in the same session to avoid re-reading files.
+   - **Heavy review session (`> ~80K–100K` context) or larger batch of findings *(lowest token cost)*:** Open a **fresh session**, paste **only** the `P0`/`P1` findings (omit the scorecard and prose), and prepend:
+     > *"Fix the P0 and P1 findings below. For each fix, sweep the entire enclosing function, sibling handlers, and callers so the pattern is applied consistently. Do not weaken tests or expand scope."*
+   - Then run the concrete build, lint, and edge-case tests in your terminal (**0 tokens**) until green.
 5. **Quick verification pass (if fixes added new logic) & encode recurring traps:** If your fix only touched trivial lines and tests pass, you are ready to merge; if it introduced new control flow (e.g., retry branches), re-run Step 1 for a fast delta check. Encode recurring repo traps as 0-token `customScans` in `<repo>/.codereview.json`:
    ```json
    {

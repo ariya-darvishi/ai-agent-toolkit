@@ -1143,7 +1143,7 @@ def cmd_finish(args, plans_root, st):
             "where": "TERMINAL",
             "tokens": "0 tokens",
             "title": "Run code-review-prep and copy output to clipboard",
-            "commands": [f"{{ echo '=== CODE-REVIEW-PREP ==='; {prep_cmd}; echo '=== VERIFY ==='; echo 'CHECKS: PASS'; }} | pbcopy"],
+            "commands": [f"cr-prep {review_mode}".strip()],
             "output_action": "Do NOT paste into the heavy finished phase session — keep it in your clipboard for Step 3.",
         },
         {

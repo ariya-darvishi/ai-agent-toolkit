@@ -359,7 +359,7 @@ Recent tools: Read(BillingService.kt) · mcp:graphify/query_graph
 │  $ python3 -m pytest tests/test_refunds.py
 │  ↳ Output: If any check fails, fix and re-run. Continue ONLY when every check exits 0.
 ├─ Step 2  [TERMINAL · 0 tokens]  Run code-review-prep and copy output to clipboard ───
-│  $ { echo '=== CODE-REVIEW-PREP ==='; code-review-prep --no-color; echo '=== VERIFY ==='; echo 'CHECKS: PASS'; } | pbcopy
+│  $ cr-prep
 │  ↳ Output: Do NOT paste into the heavy finished phase session — keep it in your clipboard for Step 3.
 ├─ Step 3  [FRESH SESSION · minimal (deep)]  Open a NEW session, pick high-reasoning (e.g. Neon High / Opus), paste prompt + clipboard ───
 │  > Use code-review (deep) to review this diff. The code-review-prep output and verification status are below — do not re-run them. Focus only on listed references/*.md, Retry/Lock, External Callers/Callees, and removed_guard.
