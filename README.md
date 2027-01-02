@@ -22,7 +22,7 @@ A modular, **100% local & zero-dependency** suite of **8 Python CLI utilities**,
 | 5 | **[`session-monitor`](#5-session-monitor--local-token-cache-spike-mcp--cost-audit)** | `session-monitor` | Read-only local usage audit across Antigravity, Claude Code, Codex & Cursor (context budget, cache hit rate, compactions, MCP/tool spikes, `--today`, API estimates, `--health`). | [`tools/session-monitor/README.md`](tools/session-monitor/README.md) |
 | 6 | **[`step-budget-hook.py`](#6-step-budget-hookpy--automatic-3-tier-context-budget-alerts)** | — | Fail-open lifecycle hook (`PreInvocation` / `PostToolUse` / `preToolUse`) with 3-tier alerts (`WATCH` → `COMPACT` → `HANDOFF`), culprit tool/MCP attribution, cooldown, and `--doctor`. | [`tools/step-budget/README.md`](tools/step-budget/README.md) |
 | 7 | **[`session-handoff`](#7-session-handoff--zero-token-recovery--cross-model-resume-prompts)** | `session-handoff` | Workspace-verified local Markdown checkpoints (`.handoffs/`), `--sessions`/`--pick` browser, `--emergency` zero-token quota recovery, multi-repo snapshots, and cross-model Resume Prompts. | [`tools/session-handoff/README.md`](tools/session-handoff/README.md) |
-| 8 | **[`phased-plan`](#8-phased-plan--multi-phase-dashboard-validation--fresh-session-prompts)** | `phased-planning` | Scaffolds 1-phase-1-repo plans (`plan.md`, `progress.md`, `todos/phase-XX*.md`), validates structure/links (`check`), syncs checklists, records delta decisions (`decide`), and copies fresh-session prompts (`next --copy`). | [`tools/phased-plan/README.md`](tools/phased-plan/README.md) |
+| 8 | **[`phased-plan`](#8-phased-plan--multi-phase-dashboard-validation--fresh-session-prompts)** | `phased-planning` | Scaffolds 1-phase-1-repo plans (`plan.md`, `progress.md`, `todos/phase-XX*.md`), validates structure/links (`check`), syncs checklists, records delta decisions (`decide`), prints ordered post-phase checklists (`finish`), and copies fresh-session prompts (`next --copy`). | [`tools/phased-plan/README.md`](tools/phased-plan/README.md) |
 
 **Also included:** [`templates/`](templates/README.md) (drop-in `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, `.agents/` rules & ignores) · [`integrations/`](integrations/README.md) (`context-mode`, `rtk`, `graphify`, `ripgrep`) · [`docs/GUIDE.md`](docs/GUIDE.md) (cross-tool guide) · [`tests/`](tests/README.md) (offline verification suite).
 
@@ -62,6 +62,19 @@ All outputs below are produced directly by the bundled CLIs using **100% synthet
 │  ⚠ [ts_unsafe_cast] src/refunds.ts:2  →  const payload = (await req.json()) as any;
 │  ✕ [removed_guard] src/refunds.ts:1  →  - requireAuth(user);
 │  ⚠ [sql_blocking_ddl] migrations/0021_refunds.sql:1  →  CREATE INDEX idx_refunds_user ON refunds(user_id);
+╰─ 💡 Load ONLY listed references/*.md · inspect every hit directly · never guess.
+
+# Function-scoped Rust lock_timeout sweep (catches untouched .map_err(db) in the same fn):
+╭─ Code Review Prep ────────────────────────────── S · 1 changed · 0 untracked
+│  Target      demo  (.codereview.md: ○ · AGENTS.md: ○ · CLAUDE.md: ○)
+│  Churn       +2 -1 lines  (S)
+│  Load Refs   references/rust.md, references/security.md
+│  Security    ⚠ src/pg_billing.rs
+│  Retry/Lock  ⚠ src/pg_billing.rs  (trace tokens/JTI, audits & lock_timeout)
+├─ Changed Files (1) ─────────────────────────────────────────────────────────
+│  M     +2    -1     src/pg_billing.rs
+├─ Deterministic Pre-Scan Hits (1 · 1 prod, 0 test) ──────────────────────────
+│  ⚠ [lock_timeout_raw_map_err_db] src/pg_billing.rs:4  →  let _b = insert_ledger().await.map_err(db)?;  (fn settle_invoice sets lock_timeout — map 55P03/40P01 to 503?)
 ╰─ 💡 Load ONLY listed references/*.md · inspect every hit directly · never guess.
 
 ╭─ Code Review · Quality Grade ─────────────────────────── 🟠 FIX BEFORE MERGE
@@ -336,6 +349,32 @@ Recent tools: Read(BillingService.kt) · mcp:graphify/query_graph
 ╭─ Phased Plan · check ───────────────────────────────────────── 🟢 STRUCTURE OK
 │  ✓ 01-billing-refund        STRUCTURE OK  ·  approval and tests are separate
 ╰─ ✓ All checked plan(s) passed structural checks.
+
+# Post-phase ordered handoff card (`phased-plan finish 01-billing-refund 1`):
+╭─ Post-Phase Checklist · 01-billing-refund ────────── phase-01.md · HIGH RISK
+│  Timing      HIGH-RISK phase: review right now before starting the next phase.
+│  Review      code-review (deep) · high-reasoning (e.g. Neon High / Opus)
+├─ Step 1  [TERMINAL · 0 tokens]  Run phase Verification Commands (build, lint, tests) ───
+│  $ # Run from backend
+│  $ python3 -m pytest tests/test_refunds.py
+│  ↳ Output: If any check fails, fix and re-run. Continue ONLY when every check exits 0.
+├─ Step 2  [TERMINAL · 0 tokens]  Run code-review-prep and copy output to clipboard ───
+│  $ { echo '=== CODE-REVIEW-PREP ==='; code-review-prep --no-color; echo '=== VERIFY ==='; echo 'CHECKS: PASS'; } | pbcopy
+│  ↳ Output: Do NOT paste into the heavy finished phase session — keep it in your clipboard for Step 3.
+├─ Step 3  [FRESH SESSION · minimal (deep)]  Open a NEW session, pick high-reasoning (e.g. Neon High / Opus), paste prompt + clipboard ───
+│  > Use code-review (deep) to review this diff. The code-review-prep output and verification status are below — do not re-run them. Focus only on listed references/*.md, Retry/Lock, External Callers/Callees, and removed_guard.
+│  ↳ Output: Paste the Step 2 clipboard output right below this prompt. Collect P0/P1/P2 findings.
+├─ Step 4  [FIX + TERMINAL · 0 tokens (verify)]  Fix P0/P1 findings (sweep full function & callers), then re-run checks ───
+│  $ # Run from backend
+│  $ python3 -m pytest tests/test_refunds.py
+│  ↳ Output: Re-run Step 2 + Step 3 (quick) ONLY if a fix introduced new logic or new paths.
+├─ Step 5  [TERMINAL · 0 tokens]  Mark this phase done (ONLY after checks and review pass) ───
+│  $ phased-plan --dir demo done 01-billing-refund phase-01.md all --confirm-all
+│  ↳ Output: Checks off tasks in the phase TODO and syncs progress.md atomically.
+├─ Step 6  [TERMINAL · 0 tokens]  Generate the next fresh-session prompt ─────
+│  $ phased-plan --dir demo next 01-billing-refund --copy
+│  ↳ Output: Open a brand-new session and paste the copied prompt as message #1.
+╰─ 💡 Add --copy to copy Step 3's fresh-session review prompt, or --base <ref> for branch reviews.
 ```
 
 → Full docs, 1-phase-1-repo workflow, `decide`/`decisions`, token economics & demo plan: **[`tools/phased-plan/README.md`](tools/phased-plan/README.md)**

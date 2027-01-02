@@ -1,6 +1,6 @@
 # phased-plan
 
-Local Phased-Planning CLI for scaffolding multi-phase plans, checking structure and relative links, tracking checklists, synchronizing `progress.md`, and generating ready-to-paste fresh-session prompts. Zero model or network calls.
+Local Phased-Planning CLI for scaffolding multi-phase plans, checking structure and relative links, tracking checklists, synchronizing `progress.md`, printing ordered post-phase checklists (`finish`), and generating ready-to-paste fresh-session prompts. Zero model or network calls.
 
 ## Installation & Verification
 
@@ -37,6 +37,37 @@ With the colocated [`SKILL.md`](SKILL.md) installed:
 ╭─ Phased Plan · check ───────────────────────────────────────── 🟢 STRUCTURE OK
 │  ✓ 01-billing-refund        STRUCTURE OK  ·  approval and tests are separate
 ╰─ ✓ All checked plan(s) passed structural checks.
+```
+
+## Sample Output (`finish` — Post-Phase Ordered Checklist, `v1.3.0+`)
+
+Prints the exact sequence after a phase finishes, clearly separating **Terminal (0 tokens)** steps from the **Fresh Session** `code-review` step, what to do with each output, and where to pass it:
+
+```text
+╭─ Post-Phase Checklist · 01-billing-refund ────────── phase-01.md · HIGH RISK
+│  Timing      HIGH-RISK phase: review right now before starting the next phase.
+│  Review      code-review (deep) · high-reasoning (e.g. Neon High / Opus)
+├─ Step 1  [TERMINAL · 0 tokens]  Run phase Verification Commands (build, lint, tests) ───
+│  $ # Run from backend
+│  $ python3 -m pytest tests/test_refunds.py
+│  ↳ Output: If any check fails, fix and re-run. Continue ONLY when every check exits 0.
+├─ Step 2  [TERMINAL · 0 tokens]  Run code-review-prep and copy output to clipboard ───
+│  $ { echo '=== CODE-REVIEW-PREP ==='; code-review-prep --no-color; echo '=== VERIFY ==='; echo 'CHECKS: PASS'; } | pbcopy
+│  ↳ Output: Do NOT paste into the heavy finished phase session — keep it in your clipboard for Step 3.
+├─ Step 3  [FRESH SESSION · minimal (deep)]  Open a NEW session, pick high-reasoning (e.g. Neon High / Opus), paste prompt + clipboard ───
+│  > Use code-review (deep) to review this diff. The code-review-prep output and verification status are below — do not re-run them. Focus only on listed references/*.md, Retry/Lock, External Callers/Callees, and removed_guard.
+│  ↳ Output: Paste the Step 2 clipboard output right below this prompt. Collect P0/P1/P2 findings.
+├─ Step 4  [FIX + TERMINAL · 0 tokens (verify)]  Fix P0/P1 findings (sweep full function & callers), then re-run checks ───
+│  $ # Run from backend
+│  $ python3 -m pytest tests/test_refunds.py
+│  ↳ Output: Re-run Step 2 + Step 3 (quick) ONLY if a fix introduced new logic or new paths.
+├─ Step 5  [TERMINAL · 0 tokens]  Mark this phase done (ONLY after checks and review pass) ───
+│  $ phased-plan --dir demo done 01-billing-refund phase-01.md all --confirm-all
+│  ↳ Output: Checks off tasks in the phase TODO and syncs progress.md atomically.
+├─ Step 6  [TERMINAL · 0 tokens]  Generate the next fresh-session prompt ─────
+│  $ phased-plan --dir demo next 01-billing-refund --copy
+│  ↳ Output: Open a brand-new session and paste the copied prompt as message #1.
+╰─ 💡 Add --copy to copy Step 3's fresh-session review prompt, or --base <ref> for branch reviews.
 ```
 
 ## Who Does What (CLI vs. Skill vs. Developer)
@@ -115,11 +146,12 @@ phased-plan init <slug> [options]
 | `--overview` | Flag | Append an entry to `plans/OVERVIEW.md` (creates it if absent). |
 | `--force` | Flag (reserved) | Reserved flag; existing plans are protected and never overwritten. |
 
-### `status` / `list` / `next` / `check` / `add-task` / `done` / `decide` / `decisions`
+### `status` / `list` / `next` / `finish` / `check` / `add-task` / `done` / `decide` / `decisions`
 
 - `phased-plan status [slug]` — Visual progress dashboard (default subcommand; auto-sizes filename column for suffixed phase names and displays recorded delta decisions count).
 - `phased-plan list` — Compact table of all plans.
 - `phased-plan next [slug] [--copy] [--raw]` — Generate (or copy) a fresh-session prompt for the next open phase (automatically points to `decisions.md` when locked decisions exist).
+- `phased-plan finish [slug] [phase] [--base REF] [--risk auto|low|standard|high] [--copy] [--raw]` — Print the ordered 6-step post-phase checklist (**Terminal 0-token** vs **Fresh Session**, exact `Verification Commands` pulled from the phase file, `code-review-prep` → clipboard, fresh-session `code-review` prompt, fix/re-verify, `done`, and `next --copy`). Auto-detects risk tier from the phase model and keywords (`migration`, `auth`, `billing`, `lock_timeout`, etc.); `--copy` copies Step 3's review prompt.
 - `phased-plan check [slug]` — Validate structure, 1-phase-1-repo invariant, line budgets (including `decisions.md <= 40 lines`), and relative links (`STRUCTURE OK` | `REVIEW` | `ERROR`, exit `1` on error).
 - `phased-plan add-task <slug> <phase> "<task>" [--sync-next]` — Append a task before the trailing `progress.md` step (`<phase>` accepts `1`, `01`, `phase-01`, or `phase-01-backend.md`).
 - `phased-plan done <slug> <phase> <task> [--undo] [--confirm-all] [--sync-next]` — Check off or uncheck task(s) by 1-based number, unique substring, or `all --confirm-all`, syncing `progress.md` atomically.

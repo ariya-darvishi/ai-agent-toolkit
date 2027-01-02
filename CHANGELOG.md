@@ -13,15 +13,37 @@ This monorepo follows **[Semantic Versioning](https://semver.org/)** with **inde
 
 | Module | Current Version | Git Tag | CLI Check |
 | --- | :-: | --- | --- |
-| **AI Agent Toolkit (Suite)** | `1.3.0` | `v1.3.0` | `./install.sh --help` |
-| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.4.0` | `code-review/v1.4.0` | `code-review-prep --version` |
+| **AI Agent Toolkit (Suite)** | `1.4.0` | `v1.4.0` | `./install.sh --help` |
+| [`code-review` & `code-review-prep`](tools/code-review/README.md) | `1.5.0` | `code-review/v1.5.0` | `code-review-prep --version` |
 | [`mobile-app-review` & `mobile-review-prep`](tools/mobile-app-review/README.md) | `1.3.1` | `mobile-app-review/v1.3.1` | `mobile-review-prep --version` |
 | [`file-outline`](tools/file-outline/README.md) | `1.1.0` | `file-outline/v1.1.0` | `file-outline --version` |
-| [`phased-plan`](tools/phased-plan/README.md) | `1.2.0` | `phased-plan/v1.2.0` | `phased-plan --version` |
+| [`phased-plan`](tools/phased-plan/README.md) | `1.3.0` | `phased-plan/v1.3.0` | `phased-plan --version` |
 | [`rgx`](tools/rgx/README.md) | `1.1.0` | `rgx/v1.1.0` | `rgx --version` |
 | [`session-handoff`](tools/session-handoff/README.md) | `1.0.0` | `session-handoff/v1.0.0` | `session-handoff --version` |
 | [`session-monitor`](tools/session-monitor/README.md) | `1.1.0` | `session-monitor/v1.1.0` | `session-monitor --version` |
 | [`step-budget`](tools/step-budget/README.md) | `1.1.0` | `step-budget/v1.1.0` | `step-budget-hook.py --version` |
+
+---
+
+## `[v1.4.0]` — 2027-01-02 (Suite Release)
+
+Umbrella release bundling **`code-review/v1.5.0`** (function-scoped `lock_timeout_raw_map_err_db` Rust scan + Fix-sweep rule) and **`phased-plan/v1.3.0`** (`phased-plan finish` ordered 6-step post-phase checklist + updated `phased-planning` skill), along with synchronized root & package READMEs and sample outputs.
+
+---
+
+## `[phased-plan/v1.3.0]` — 2027-01-02
+
+### Added
+- **`phased-plan finish [slug] [phase]`:** Prints an ordered 6-step post-phase checklist card that clearly separates **Terminal (0 tokens)** steps (`Verification Commands` extracted from the phase file, `code-review-prep --no-color | pbcopy`, fix re-verification, `phased-plan done`, `phased-plan next --copy`) from the **Fresh Session** `code-review` step, including exact output-handling guidance for every step. Supports `--base REF`, `--risk auto|low|standard|high`, `--copy` (copies the Step 3 review prompt), `--raw`, and `--json`.
+- **Ordered Post-Phase Next Steps in `SKILL.md`:** Updated `phased-planning` (`tools/phased-plan/SKILL.md`) so agents end every phase reply with the same ordered Terminal vs. Fresh Session checklist instead of only printing raw verify/done blocks.
+
+---
+
+## `[code-review/v1.5.0]` — 2027-01-02
+
+### Added
+- **Function-scoped `lock_timeout_raw_map_err_db` scan:** Automatically scans every changed/untracked non-test `.rs` file (no manual `.codereview.json` `paths` list required) and reports every raw `.map_err(db)` inside any `fn` that contains `lock_timeout` — including untouched lines outside the diff hunk — so incomplete retry/503 fixes are caught deterministically at 0 tokens. Suppressible via `ignoreScans: ["lock_timeout_raw_map_err_db"]`.
+- **Fix-sweep rule in `SKILL.md`:** Added a concise rule instructing reviewers to sweep the entire enclosing function, sibling handlers, and all callers whenever a fix adds a guard/pattern (`lock_timeout` + `503` retry mapping, `CAS` predicate, auth check, or `audit_log`).
 
 ---
 

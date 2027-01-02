@@ -234,7 +234,17 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     plan("done","billing-v2","2","1","--undo")
     assert "phase-01-backend.md  [" in plan("status","billing-v2","--no-color")
     # 1-phase-1-repo enforcement & optional --phase-naming (short default vs full project name vs none)
-    assert tool("phased-plan","--version").strip()=="phased-plan 1.2.0"
+    assert tool("phased-plan","--version").strip()=="phased-plan 1.3.0"
+    # Post-phase ordered checklist (`finish` subcommand: Terminal 0-token vs Fresh Session)
+    fin_txt=plan("finish",name,"1","--no-color")
+    assert "Post-Phase Checklist" in fin_txt and "Step 1" in fin_txt and "Step 6" in fin_txt
+    assert "FRESH SESSION" in fin_txt and "code-review-prep" in fin_txt and "done 01-billing-refund phase-01.md all --confirm-all" in fin_txt
+    fin_json=json.loads(plan("finish",name,"1","--json"))
+    assert fin_json["risk"]=="high" and fin_json["review_mode"]=="deep" and len(fin_json["steps"])==6
+    assert "python3 -m pytest tests/test_refunds.py" in fin_json["steps"][0]["commands"]
+    fin_low=json.loads(plan("finish",name,"1","--risk","low","--base","dev","--json"))
+    assert fin_low["risk"]=="low" and fin_low["review_mode"]=="standard" and "--base dev" in fin_low["steps"][1]["commands"][0]
+    assert "Post-Phase Next Steps" in plan("finish",name,"1","--raw")
     # Delta decisions ledger (`decide` / `decisions` + fresh-session prompt integration)
     dec_res=json.loads(plan("decide",name,"Use idempotency key header","--phase","1","--rationale","Prevent duplicate refunds","--json"))
     assert dec_res["total_decisions"]==1 and (folder/"decisions.md").is_file()
@@ -314,9 +324,9 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     write(sessions/("rollout-copy-"+sid+".jsonl"),[metadata(project)])
     handoff("--sid",sid,"--dry-run",fail=True)
     print("OK  Git paths, session identity, workspace match, exclusions, private handoff and explicit sync")
-    # Code Review Prep v1.4.0: --version, --doctor, opt-in --run-tools, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
+    # Code Review Prep v1.5.0: --version, --doctor, opt-in --run-tools, C#/.NET pre-scanner, offline SARIF 2.1.0 diff-scoping, .codereview.json token guard & SonarQube pure parser
     cr_script=ROOT/"tools/code-review/scripts/review-prep.py"
-    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.4.0"
+    assert run(PY,cr_script,"--version").strip()=="code-review-prep 1.5.0"
     cr_doc=json.loads(run(PY,cr_script,"--doctor","--json"))
     assert cr_doc["totalRunners"]==3 and len(cr_doc["tools"])>=7
     cr_repo=home/"cr-demo"
@@ -530,6 +540,46 @@ with tempfile.TemporaryDirectory(prefix="guide tests ") as tmp:
     assert "2 prod, 55 test" in imp_card
     assert "Retry/Lock" in imp_card
     print("OK  code-review-prep prescanSummary, customScans, retrySignalFiles, external callers & callees")
+
+    # Function-scoped lock_timeout_raw_map_err_db scan: catches untouched .map_err(db) in same fn, ignores clean fn.
+    lt_repo=home/"lt_repo"; lt_repo.mkdir()
+    def lg(*a):
+        return run("git","-c","user.name=Demo","-c","user.email=demo@example.invalid",
+                   "-c","commit.gpgsign=false","-c","core.hooksPath=/dev/null",*a,cwd=lt_repo)
+    lg("init","-q")
+    (lt_repo/"src").mkdir()
+    (lt_repo/"src"/"pg_billing.rs").write_text(
+        "pub async fn settle_invoice() -> Result<(), i32> {\n"
+        "    let _a = step_one().await.map_err(db)?;\n"
+        "    let _b = step_two().await.map_err(db)?;\n"
+        "    Ok(())\n"
+        "}\n"
+        "pub async fn list_invoices() -> Result<(), i32> {\n"
+        "    let _c = step_three().await.map_err(db)?;\n"
+        "    Ok(())\n"
+        "}\n", encoding="utf-8"
+    )
+    lg("add","."); lg("commit","-qm","init lt")
+    # Only touch step_one to add lock_timeout; step_two stays untouched in the diff.
+    (lt_repo/"src"/"pg_billing.rs").write_text(
+        "pub async fn settle_invoice() -> Result<(), i32> {\n"
+        "    sqlx::query(\"SET LOCAL lock_timeout = '2s'\").execute(&mut *tx).await.map_err(db_lock)?;\n"
+        "    let _a = step_one().await.map_err(db_lock)?;\n"
+        "    let _b = step_two().await.map_err(db)?;\n"
+        "    Ok(())\n"
+        "}\n"
+        "pub async fn list_invoices() -> Result<(), i32> {\n"
+        "    let _c = step_three().await.map_err(db)?;\n"
+        "    Ok(())\n"
+        "}\n", encoding="utf-8"
+    )
+    lt_json=json.loads(run(PY,cr_script,"--dir",lt_repo,"--json"))
+    lt_hits=[h for h in lt_json["prescanHits"] if h["scan"]=="lock_timeout_raw_map_err_db"]
+    assert len(lt_hits)==1 and lt_hits[0]["line"]==4 and "settle_invoice" in lt_hits[0]["snippet"], lt_hits
+    assert "src/pg_billing.rs" in lt_json["retrySignalFiles"], lt_json["retrySignalFiles"]
+    lt_card=run(PY,cr_script,"--dir",lt_repo,"--no-color")
+    assert "lock_timeout_raw_map_err_db" in lt_card and "src/pg_billing.rs:4" in lt_card, lt_card
+    print("OK  code-review-prep function-scoped lock_timeout_raw_map_err_db scan")
 
     print(run(PY,"tests/handoff.py").strip())
     print(run(PY,"tests/mobile_review.py").strip())

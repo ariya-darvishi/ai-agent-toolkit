@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local phased-plan helper. Uses the standard library and does not call a model."""
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 import argparse
 import tempfile
 from datetime import datetime
@@ -1046,6 +1046,184 @@ def cmd_decisions(args, plans_root, st):
     print(card_end("💡 Record locked phase contracts via `phased-plan decide <slug> \"<decision>\" --rationale \"<why>\"`.", st))
 
 
+# --- Subcommand: finish (Post-Phase Ordered Checklist) ---
+
+HIGH_RISK_KEYWORDS_RE = re.compile(
+    r"\b(migration|migrations|auth|jwt|jti|billing|refund|ledger|lock_timeout|crypto|room|cdk|security|concurrency|idempotency|deadlock|payment|payments)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_verification_commands(todo_path):
+    if not todo_path or not todo_path.is_file():
+        return []
+    body = todo_path.read_text(encoding="utf-8", errors="replace")
+    m_sec = re.search(r"^## Verification Commands[^\n]*\n(.*?)(?=^## |\Z)", body, re.M | re.S)
+    if not m_sec:
+        return []
+    m_code = re.search(r"```[a-zA-Z0-9_-]*\n(.*?)```", m_sec.group(1), re.S)
+    if not m_code:
+        return []
+    return [ln.rstrip() for ln in m_code.group(1).splitlines() if ln.strip()]
+
+
+def _resolve_finish_risk(todo_path, model, risk_arg):
+    if risk_arg in ("low", "high"):
+        return risk_arg
+    if (model or "").lower() == "high":
+        return "high"
+    if todo_path and todo_path.is_file():
+        body = todo_path.read_text(encoding="utf-8", errors="replace")
+        if HIGH_RISK_KEYWORDS_RE.search(body):
+            return "high"
+    return "standard"
+
+
+def _quote_dir_arg(path_str):
+    if any(ch in path_str for ch in (" ", "\t", "'", '"')):
+        return f'"{path_str}"'
+    return path_str
+
+
+def cmd_finish(args, plans_root, st):
+    plans = match_plans(plans_root, args.slug)
+    if len(plans) > 1:
+        sys.exit("Ambiguous plan. Use the complete folder name.")
+    if not plans:
+        sys.exit(f"No matching plan found in {plans_root}")
+    p = plans[0]
+    if args.phase:
+        phase_info = resolve_phase_file(p, args.phase)
+        todo_path = p["dir"] / "todos" / phase_info["name"] if isinstance(phase_info, dict) else phase_info
+    elif p["active_phase"]:
+        phase_info = p["active_phase"]
+        todo_path = p["dir"] / "todos" / phase_info["name"]
+    elif p["phases"]:
+        phase_info = p["phases"][-1]
+        todo_path = p["dir"] / "todos" / phase_info["name"]
+    else:
+        sys.exit(f"No phase TODO files found in {p['dir']}/todos")
+
+    phase_name = todo_path.name
+    phase_model = phase_info["model"] if isinstance(phase_info, dict) else "standard"
+    risk = _resolve_finish_risk(todo_path, phase_model, args.risk)
+    review_mode = "deep" if risk == "high" else "standard"
+    model_hint = "high-reasoning (e.g. Neon High / Opus)" if risk == "high" else "standard (e.g. Neon Medium / Sonnet)"
+    verify_cmds = _extract_verification_commands(todo_path)
+    dir_arg = _quote_dir_arg(str(plans_root.parent if plans_root.name == "plans" else plans_root))
+    base_flag = f" --base {args.base}" if args.base else ""
+    prep_cmd = f"code-review-prep{base_flag} --no-color"
+    done_cmd = f"phased-plan --dir {dir_arg} done {p['name']} {phase_name} all --confirm-all"
+    next_cmd = f"phased-plan --dir {dir_arg} next {p['name']} --copy"
+    review_prompt = (
+        f"Use code-review ({review_mode}) to review this diff. "
+        "The code-review-prep output and verification status are below — do not re-run them. "
+        "Focus only on listed references/*.md, Retry/Lock, External Callers/Callees, and removed_guard."
+    )
+    copied = copy_to_clipboard(review_prompt) if args.copy else None
+
+    if risk == "high":
+        timing_note = "HIGH-RISK phase: review right now before starting the next phase."
+    elif risk == "low":
+        timing_note = "LOW-RISK phase: run checks now; AI review can wait until end of plan (--base <plan-start-sha>)."
+    else:
+        timing_note = "STANDARD phase: review now if diff touches shared logic, or batch at end of plan (--base <plan-start-sha>)."
+
+    steps = [
+        {
+            "order": 1,
+            "where": "TERMINAL",
+            "tokens": "0 tokens",
+            "title": "Run phase Verification Commands (build, lint, tests)",
+            "commands": verify_cmds or ["<run Verification Commands from phase file>"],
+            "output_action": "If any check fails, fix and re-run. Continue ONLY when every check exits 0.",
+        },
+        {
+            "order": 2,
+            "where": "TERMINAL",
+            "tokens": "0 tokens",
+            "title": "Run code-review-prep and copy output to clipboard",
+            "commands": [f"{{ echo '=== CODE-REVIEW-PREP ==='; {prep_cmd}; echo '=== VERIFY ==='; echo 'CHECKS: PASS'; }} | pbcopy"],
+            "output_action": "Do NOT paste into the heavy finished phase session — keep it in your clipboard for Step 3.",
+        },
+        {
+            "order": 3,
+            "where": "FRESH SESSION",
+            "tokens": f"minimal ({review_mode})",
+            "title": f"Open a NEW session, pick {model_hint}, paste prompt + clipboard",
+            "commands": [review_prompt],
+            "output_action": "Paste the Step 2 clipboard output right below this prompt. Collect P0/P1/P2 findings.",
+        },
+        {
+            "order": 4,
+            "where": "FIX + TERMINAL",
+            "tokens": "0 tokens (verify)",
+            "title": "Fix P0/P1 findings (sweep full function & callers), then re-run checks",
+            "commands": verify_cmds or ["<re-run Verification Commands>"],
+            "output_action": "Re-run Step 2 + Step 3 (quick) ONLY if a fix introduced new logic or new paths.",
+        },
+        {
+            "order": 5,
+            "where": "TERMINAL",
+            "tokens": "0 tokens",
+            "title": "Mark this phase done (ONLY after checks and review pass)",
+            "commands": [done_cmd],
+            "output_action": "Checks off tasks in the phase TODO and syncs progress.md atomically.",
+        },
+        {
+            "order": 6,
+            "where": "TERMINAL",
+            "tokens": "0 tokens",
+            "title": "Generate the next fresh-session prompt",
+            "commands": [next_cmd],
+            "output_action": "Open a brand-new session and paste the copied prompt as message #1.",
+        },
+    ]
+
+    if args.json:
+        print(json.dumps({
+            "plan": p["name"],
+            "phase": phase_name,
+            "risk": risk,
+            "review_mode": review_mode,
+            "timing_note": timing_note,
+            "copied_via": copied,
+            "review_prompt": review_prompt,
+            "done_cmd": done_cmd,
+            "next_cmd": next_cmd,
+            "steps": steps,
+        }, indent=2, ensure_ascii=False))
+        return
+
+    if args.raw:
+        lines = [
+            f"Post-Phase Next Steps — {p['name']} / {phase_name} (risk: {risk}, review: {review_mode})",
+            timing_note,
+            "",
+        ]
+        for s in steps:
+            lines.append(f"{s['order']}. [{s['where']} · {s['tokens']}] {s['title']}")
+            for c in s["commands"]:
+                lines.append(f"   $ {c}" if s["where"] != "FRESH SESSION" else f"   > {c}")
+            lines.append(f"   -> {s['output_action']}")
+        print("\n".join(lines))
+        return
+
+    risk_badge = st.red("HIGH RISK") if risk == "high" else (st.green("LOW RISK") if risk == "low" else st.yellow("STANDARD"))
+    print(card_top(f"Post-Phase Checklist · {p['name']}", f"{phase_name} · {risk_badge}", st))
+    print(card_row("Timing", timing_note, st))
+    print(card_row("Review", f"code-review ({review_mode}) · {model_hint}", st))
+    for s in steps:
+        badge = st.green(f"{s['where']} · {s['tokens']}") if s["where"] != "FRESH SESSION" else st.yellow(f"{s['where']} · {s['tokens']}")
+        print(card_sec(f"Step {s['order']}  [{badge}]  {s['title']}", st))
+        for c in s["commands"]:
+            prefix = st.cyan("> ") if s["where"] == "FRESH SESSION" else st.dim("$ ")
+            print(card_line(f"{prefix}{c}", st))
+        print(card_line(st.dim(f"↳ Output: {s['output_action']}"), st))
+    foot = f"📋 Copied Step 3 review prompt via {copied}." if copied else "💡 Add --copy to copy Step 3's fresh-session review prompt, or --base <ref> for branch reviews."
+    print(card_end(foot, st))
+
+
 def main():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--dir", default=argparse.SUPPRESS, help="Workspace or plans/ directory (default: current directory)")
@@ -1108,6 +1286,14 @@ def main():
     p_decisions = sub.add_parser("decisions", parents=[common], help="Show compact delta decisions recorded for plan(s)")
     p_decisions.add_argument("slug", nargs="?", help="Optional substring filter for plan name")
 
+    p_finish = sub.add_parser("finish", parents=[common], help="Print ordered post-phase checklist (terminal vs fresh session, outputs & commands)")
+    p_finish.add_argument("slug", nargs="?", help="Plan slug or substring (e.g. billing)")
+    p_finish.add_argument("phase", nargs="?", help="Optional phase number/name (default: active phase)")
+    p_finish.add_argument("--base", help="Optional git base ref for code-review-prep (default: uncommitted diff)")
+    p_finish.add_argument("--risk", default="auto", choices=["auto", "low", "standard", "high"], help="Override risk tier (default: auto-detect from phase file)")
+    p_finish.add_argument("--copy", action="store_true", help="Copy Step 3 fresh-session code-review prompt to clipboard")
+    p_finish.add_argument("--raw", action="store_true", help="Print plain text checklist without box drawing")
+
     args = parser.parse_args(namespace=argparse.Namespace(dir=".", color_mode="auto", json=False))
     st = make_style(args.color_mode)
     plans_root = resolve_plans_root(args.dir)
@@ -1128,6 +1314,8 @@ def main():
         cmd_decide(args, plans_root, st)
     elif args.cmd == "decisions":
         cmd_decisions(args, plans_root, st)
+    elif args.cmd == "finish":
+        cmd_finish(args, plans_root, st)
     else:
         if not hasattr(args, "slug"):
             args.slug = None

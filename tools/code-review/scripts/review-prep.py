@@ -4,7 +4,7 @@
 Uses Python standard library only (Python 3.9+). Never modifies repo files or calls any AI model.
 """
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 
 import argparse
 import base64
@@ -182,6 +182,10 @@ RETRY_SIGNAL_RE = re.compile(
     r"""(?i)(?:\b503\b|LOCK_RETRY|\bretry\b[^.\n]{0,40}\bsame\s+request\b|\bis_[a-z0-9_]*retry\b|"""
     r"""\block_timeout\b|\bidempotenc|\bset_nx\b|\bclaim_jti\b|\bFOR\s+UPDATE\b)"""
 )
+
+LOCK_TIMEOUT_RE = re.compile(r"\block_timeout\b", re.I)
+RAW_MAP_ERR_DB_RE = re.compile(r"\.map_err\s*\(\s*db\s*\)")
+RUST_FN_DEF_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\b")
 
 SYMBOL_DEF_RES = (
     re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*[<(]"),
@@ -625,6 +629,87 @@ def scan_code_line(cur_file, line_no, code, hits, security_signal_files, ignore_
             hits.append({"file": cur_file, "line": line_no, "scan": f"custom:{tag}", "is_test": is_test, "snippet": snip[:140]})
 
 
+def scan_lock_timeout_functions(root, rel_paths, hits, ignore_scans=(), retry_files=None):
+    """Function-scoped Rust scan: in any fn containing lock_timeout, report every raw .map_err(db)."""
+    if "lock_timeout_raw_map_err_db" in ignore_scans:
+        return
+    seen_files = set()
+    existing = {(h["file"], h["line"], h["scan"]) for h in hits}
+    for rel in rel_paths:
+        if rel in seen_files or not rel.endswith(".rs") or TEST_PATH_RE.search(rel):
+            continue
+        seen_files.add(rel)
+        fpath = Path(root) / rel
+        try:
+            if not fpath.is_file() or fpath.stat().st_size > MAX_SCAN_FILE_BYTES:
+                continue
+            raw = fpath.read_bytes()
+            if b"\x00" in raw[:4096]:
+                continue
+            text = raw.decode("utf-8", errors="ignore")
+        except OSError:
+            continue
+        if "lock_timeout" not in text.lower() or "map_err" not in text:
+            continue
+        in_fn = None
+        awaiting_open = False
+        depth = 0
+        fn_has_lock_timeout = False
+        fn_map_err_hits = []
+
+        def flush_fn():
+            if in_fn and fn_has_lock_timeout and fn_map_err_hits:
+                if retry_files is not None and rel not in retry_files:
+                    retry_files.append(rel)
+                for lno, snippet in fn_map_err_hits:
+                    key = (rel, lno, "lock_timeout_raw_map_err_db")
+                    if key in existing:
+                        continue
+                    existing.add(key)
+                    hits.append({
+                        "file": rel,
+                        "line": lno,
+                        "scan": "lock_timeout_raw_map_err_db",
+                        "is_test": False,
+                        "snippet": f"{snippet[:90]}  (fn {in_fn} sets lock_timeout — map 55P03/40P01 to 503?)"[:140],
+                    })
+
+        for idx, line in enumerate(text.splitlines(), start=1):
+            stripped = strip_line_comment(line, rel)
+            code_no_str = re.sub(r'"(?:\\.|[^"\\])*"', '""', stripped)
+            if in_fn is None:
+                m = RUST_FN_DEF_RE.search(stripped)
+                if m:
+                    in_fn = m.group(1)
+                    awaiting_open = True
+                    depth = 0
+                    fn_has_lock_timeout = False
+                    fn_map_err_hits = []
+            if in_fn is not None:
+                if LOCK_TIMEOUT_RE.search(stripped):
+                    fn_has_lock_timeout = True
+                if RAW_MAP_ERR_DB_RE.search(code_no_str):
+                    fn_map_err_hits.append((idx, line.strip()))
+                opens = code_no_str.count("{")
+                closes = code_no_str.count("}")
+                if awaiting_open:
+                    if opens > 0:
+                        awaiting_open = False
+                        depth += opens - closes
+                        if depth <= 0:
+                            flush_fn()
+                            in_fn = None
+                    elif ";" in code_no_str:
+                        in_fn = None
+                        awaiting_open = False
+                else:
+                    depth += opens - closes
+                    if depth <= 0:
+                        flush_fn()
+                        in_fn = None
+        flush_fn()
+
+
 def scan_plain_file(root, rel, hits, added_lines_by_file, security_signal_files, ignore_scans=(), ignore_sec_paths=(), custom_scans=()):
     fpath = Path(root) / rel
     try:
@@ -956,6 +1041,10 @@ def triage_files_direct(root_dir, paths=(), cfg=None):
 
     total_added = sum(added_counts.values())
     all_paths = [c["path"] for c in changed]
+    retry_files = []
+    scan_lock_timeout_functions(root, all_paths, hits, ignore_scans=ignore_scans, retry_files=retry_files)
+    if retry_files:
+        refs_needed.add("security.md")
     ordered_hits, prescan_summary = summarize_prescan_hits(hits)
     return {
         "mode": "files",
@@ -979,7 +1068,7 @@ def triage_files_direct(root_dir, paths=(), cfg=None):
         "customScansCount": len(cfg.get("customScans") or ()),
         "recommendedReferences": sorted(refs_needed),
         "securitySignalFiles": sorted(security_files)[:20],
-        "retrySignalFiles": [],
+        "retrySignalFiles": sorted(retry_files)[:15],
         "changedSymbolCallers": [],
         "externalCallees": [],
         "changedFiles": changed,
@@ -1127,6 +1216,9 @@ def triage_repo(repo, base=None, staged=False, unstaged=False, paths=(), files_m
     total_added = sum(added_counts.values())
     total_deleted = sum(deleted_counts.values())
     all_paths = [c["path"] for c in changed] + untracked
+    scan_lock_timeout_functions(repo, all_paths, hits, ignore_scans=ignore_scans, retry_files=retry_files)
+    if retry_files:
+        refs_needed.add("security.md")
     metadata_only = bool(all_paths) and all(METADATA_ONLY_FILES.search(p) for p in all_paths)
     ordered_hits, prescan_summary = summarize_prescan_hits(hits)
     external_callers = find_external_callers(

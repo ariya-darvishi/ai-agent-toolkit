@@ -53,7 +53,14 @@ Use `## Handoff` (<= 8 nonblank rows: Current Phase, Done, Changed Files, Checks
 - **Pre-Flight Gate (Turn 1):** In ONE parallel batch, read `progress.md`, the current `todos/phase-XX*.md`, and the `Follow Pattern` file, and run `git status --short && git rev-parse --short HEAD` (plus `git diff --stat` / `git diff --cached --stat` when resuming, and verify latest migration number or feature flag).
 - **Batch-First Discipline:** Batch independent reads (`file-outline` first on >250-line files) and batch independent file edits in parallel turns — every extra turn re-sends the full conversation context.
 - Limit implementation strictly to `Exact Files`. Ask before expanding scope. Never weaken tests.
-- Do NOT mark unverified tasks done inside the session when builds/tests are left to the user; update ONLY `## Handoff` in `progress.md` and print BOTH the exact `Verification Commands` AND the ready-to-copy user-run `phased-plan --dir <plans-dir> done <slug> <phase> all --confirm-all` command so the user checks off the phase in their local terminal (0 tokens — avoids spending a ~140k–200k follow-up turn on a heavy end-of-phase context). Only run `phased-plan done` directly if the user explicitly asked you to run and verify checks in-session.
+- Do NOT mark unverified tasks done inside the session when builds/tests are left to the user; update ONLY `## Handoff` in `progress.md` and end your reply with the ordered **Post-Phase Next Steps** checklist (matching `phased-plan --dir <plans-dir> finish <slug> <phase>`) so the user never burns ~140k–200k tokens in a follow-up turn:
+  1. **[TERMINAL · 0 tokens]** Run exact `Verification Commands` from the phase file (continue ONLY on exit `0`).
+  2. **[TERMINAL · 0 tokens]** Run `code-review-prep --no-color | pbcopy` (run now for high-risk migration/auth/billing/lock phases; low-risk UI/docs/refactor may defer to end of plan with `--base <plan-start-sha>`). Do **NOT** paste into the heavy finished phase session.
+  3. **[FRESH SESSION · `code-review`]** Open a brand-new session, pick model tier (`standard` for S/M, `deep` for high-risk/L/XL), paste the 1-line `code-review` prompt, and paste the Step 2 clipboard output right below it.
+  4. **[FIX + TERMINAL · 0 tokens]** Fix `P0`/`P1` findings (sweep the full function & callers) and re-run Step 1 (re-run Step 2+3 `quick` only if new logic/paths were added).
+  5. **[TERMINAL · 0 tokens]** Run `phased-plan --dir <plans-dir> done <slug> <phase> all --confirm-all` (ONLY after checks & review pass).
+  6. **[TERMINAL · 0 tokens]** Run `phased-plan --dir <plans-dir> next <slug> --copy` and paste into a brand-new session.
+  Only run `phased-plan done` directly if the user explicitly asked you to run and verify checks in-session.
 - Near ~100k context or low quota: pause at a clean atomic checkbox, refresh `## Handoff`, and point the user to `session-handoff --pick --emergency --copy` (0-token terminal recovery). Preserve incomplete work.
 - Leave builds, lint, and tests to the user unless explicitly asked; record commands in `progress.md` and your reply. Never claim an unverified check passed. Do not commit or delegate unless requested.
 

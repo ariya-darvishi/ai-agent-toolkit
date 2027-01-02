@@ -27,6 +27,24 @@ An ultra-token-efficient, security-first **Agent Skill** (`code-review`) paired 
 ╰─ 💡 Load ONLY listed references/*.md · inspect every hit directly · never guess.
 ```
 
+### Function-Scoped `lock_timeout` Sweep (`lock_timeout_raw_map_err_db`, v1.5.0+)
+
+Automatically catches untouched raw `.map_err(db)` calls inside **any** changed/untracked non-test Rust `fn` that sets `lock_timeout` — even when the offending line was not in the diff hunk and without needing a manual `.codereview.json` `paths` list:
+
+```text
+╭─ Code Review Prep ────────────────────────────── S · 1 changed · 0 untracked
+│  Target      demo  (.codereview.md: ○ · AGENTS.md: ○ · CLAUDE.md: ○)
+│  Churn       +2 -1 lines  (S)
+│  Load Refs   references/rust.md, references/security.md
+│  Security    ⚠ src/pg_billing.rs
+│  Retry/Lock  ⚠ src/pg_billing.rs  (trace tokens/JTI, audits & lock_timeout)
+├─ Changed Files (1) ─────────────────────────────────────────────────────────
+│  M     +2    -1     src/pg_billing.rs
+├─ Deterministic Pre-Scan Hits (1 · 1 prod, 0 test) ──────────────────────────
+│  ⚠ [lock_timeout_raw_map_err_db] src/pg_billing.rs:4  →  let _b = insert_ledger().await.map_err(db)?;  (fn settle_invoice sets lock_timeout — map 55P03/40P01 to 503?)
+╰─ 💡 Load ONLY listed references/*.md · inspect every hit directly · never guess.
+```
+
 ### Deterministic A–F Quality Grade (`--score` — P1 Example)
 
 ```text
@@ -105,7 +123,7 @@ const payload = RefundRequestSchema.parse(await req.json());
 
 ## Why Progressive Disclosure?
 
-1. **Zero-Token Triage (`code-review-prep`):** Runs locally in ~0.2s on your Git diff (or standalone files outside Git via `--files`), filters lockfiles/generated code, classifies PR size (`S` / `M` / `L` / `XL`), pre-scans **added (`+`) lines AND untracked files** with production-first `prescanSummary` (no silent 40-hit truncation) plus repo-specific `customScans` from `.codereview.json`, strips comment noise, flags **deleted security/integrity guards (`removed_guard`)** on `-` lines, detects **retry/lock-timeout contracts (`retrySignalFiles`)**, and lists both **external callers (`changedSymbolCallers`)** and **external stateful callees (`externalCallees`)**.
+1. **Zero-Token Triage (`code-review-prep`):** Runs locally in ~0.2s on your Git diff (or standalone files outside Git via `--files`), filters lockfiles/generated code, classifies PR size (`S` / `M` / `L` / `XL`), pre-scans **added (`+`) lines AND untracked files** with production-first `prescanSummary` (no silent 40-hit truncation) plus repo-specific `customScans` from `.codereview.json`, strips comment noise, flags **deleted security/integrity guards (`removed_guard`)** on `-` lines, runs a **function-scoped `lock_timeout_raw_map_err_db` sweep** on changed/untracked Rust `.rs` files (catching untouched `.map_err(db)` calls inside any `fn` that uses `lock_timeout`), detects **retry/lock-timeout contracts (`retrySignalFiles`)**, and lists both **external callers (`changedSymbolCallers`)** and **external stateful callees (`externalCallees`)**.
 2. **On-Demand Checklists (`references/*.md`):** The core [`SKILL.md`](SKILL.md) is only **75 lines** (~1,050 tokens). The agent loads **only** the language/risk checklist(s) actually touched by your diff — zero wasted tokens and zero penalties for stacks/CI tools your repo doesn't use.
 3. **Architecture-Aware & Configurable Reviews:** Reads `<repo>/.codereview.md`, `AGENTS.md`, and/or `CLAUDE.md` once (if present) so you can enforce project-specific boundaries (`Modular MVI`, `MVVM`, `Hexagonal`, Monolith) and ignore rules consistently — plus optional zero-token `<repo>/.codereview.json` path & pre-scan filters directly inside `code-review-prep`.
 4. **Deterministic A–F Quality Grading (0–100):** Percentage-weighted dimensions, explicit `"N/A"` exclusion, direct per-dimension severity deductions (`−35` P0 / `−15` P1 / `−5` P2), round readiness gates (`<=50` P0, `<=70` P1), automatic `🔴 DO NOT MERGE` on any `security` P0, and an **unverified-tests gate** preventing `🟢 READY TO MERGE` on `L`/`XL` or auth/money/concurrency diffs when new tests were not executed.
@@ -302,7 +320,7 @@ Tailor `code-review` per repository at two optional levels (zero penalty if abse
 | --- | --- |
 | `architecture` | Short label shown on the triage card (`multi-module-mvi`, `single-module-mvvm`, `hexagonal`, `monolith`). |
 | `ignorePaths` | Globs or folder prefixes skipped completely in both Git diff and `--files` modes. |
-| `ignoreScans` | Pre-scan tags to skip (e.g. `kt_physical_dir`, `kt_not_null_assert`, `cs_httpclient_new`, `cs_async_void`, `rust_unwrap_panic`, `ts_unsafe_cast`, `swift_unchecked_sendable`, `py_bare_except`, `sql_blocking_ddl`). |
+| `ignoreScans` | Pre-scan tags to skip (e.g. `kt_physical_dir`, `kt_not_null_assert`, `cs_httpclient_new`, `cs_async_void`, `rust_unwrap_panic`, `lock_timeout_raw_map_err_db`, `ts_unsafe_cast`, `swift_unchecked_sendable`, `py_bare_except`, `sql_blocking_ddl`). |
 | `ignoreSecuritySignals` | Path globs that won't auto-load `references/security.md` by filename alone (real secret/security hits inside them still trigger). |
 | `extraRefs` | Optional extra `references/*.md` filenames to always include (e.g. `["security.md"]`). |
 
