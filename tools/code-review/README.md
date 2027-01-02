@@ -462,7 +462,7 @@ To achieve the **highest review precision at the lowest token cost**, follow thi
 | Diff Size & Risk | Mode (`default: standard`) | Recommended Model Tier | Why |
 | --- | --- | --- | --- |
 | **`S` / `M` routine** (UI, docs, simple CRUD, low-risk refactor) | `quick` or `standard` | **Medium / Fast** (e.g., Gemini Medium, Sonnet) | Fast & low-cost; `prescanSummary` + `External Callees` catch surface & mid-tier bugs cheaply. |
-| **`L` / `XL` or high-risk** (money/ledger, DB locks/transactions, Auth/JWT/JTI, migrations, concurrency) *(primary choice)* | `standard` or `deep` | **High / Strong** (e.g., Gemini High, Opus, Pro) | Traces cross-file side effects (`verify()` → `claim_jti`, lock ordering) without trusting function names; triggers Multi-Lens + Critic Pass. |
+| **`L` / `XL` or high-risk** (money/ledger, DB locks/transactions, Auth/JWT/JTI, migrations, concurrency) *(primary choice)* | `standard` or `deep` | **High / Strong** (e.g., Gemini High, Opus, Pro) | Traces cross-file side effects (`verify()` → `claim_jti`, lock ordering) without trusting function names; triggers Multi-Lens + Critic Pass (parallel subagents **only** on `XL`/>800 lines + security/money/SQL triggers; lighter model `flash`/`haiku`/`fast` for Tests/Scripts/Postman/Docs). |
 | **Final pre-release audit of ultra-critical changes** (ledger architecture, crypto/JWT protocol, multi-service concurrency — ~5% of PRs) | `deep` | **XHigh / Max-Reasoning** | Extra depth for irreversible financial, cryptographic, or data-integrity changes. |
 
 3. **Paste the terminal output into the fresh session with a short kickoff prompt:**
