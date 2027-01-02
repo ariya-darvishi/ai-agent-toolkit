@@ -449,7 +449,7 @@ To achieve the **highest review precision at the lowest token cost**, follow thi
 
 #### Ordered 5-Step Sequence (Start to Merge)
 
-1. **Run 0-token prep + verification in your terminal** (copy straight to clipboard on macOS with `pbcopy`, or pipe to a file):
+1. **Run 0-token prep + verification in your terminal** (copy straight to clipboard on macOS with `pbcopy`, or pipe to a file; omit `#` comments when pasting into interactive macOS `zsh` unless `setopt interactivecomments` is enabled):
    ```sh
    # Rust
    {
@@ -483,7 +483,7 @@ To achieve the **highest review precision at the lowest token cost**, follow thi
 | **`L` / `XL` or high-risk** (money/ledger, DB locks/transactions, Auth/JWT/JTI, migrations, concurrency) *(primary choice)* | `standard` or `deep` | **High / Strong** (e.g., Gemini High, Opus, Pro) | Traces cross-file side effects (`verify()` → `claim_jti`, lock ordering) without trusting function names; triggers Multi-Lens + Critic Pass (parallel subagents **only** on `XL`/>800 lines + security/money/SQL triggers; lighter model `flash`/`haiku`/`fast` for Tests/Scripts/Postman/Docs). |
 | **Final pre-release audit of ultra-critical changes** (ledger architecture, crypto/JWT protocol, multi-service concurrency — ~5% of PRs) | `deep` | **XHigh / Max-Reasoning** | Extra depth for irreversible financial, cryptographic, or data-integrity changes. |
 
-3. **Paste the terminal output into the fresh session with a short kickoff prompt:**
+3. **Open the fresh session and paste in clipboard-safe order:** **first** press `Cmd+V` (`Ctrl+V`) to paste the terminal output from `pbcopy` (so copying the prompt below does not overwrite your clipboard), **then** put one of these short kickoff prompts **above** it and send:
    - **Standard *(default)*:**
      > *"Review this diff using `code-review` (`standard`). The `code-review-prep` output and check/test results are pasted below — **do not re-run them**. Load only the listed `references/*.md` and focus on `Retry/Lock`, `External Callers`, `External Callees`, and `removed_guard`."*
    - **Quick *(P0/P1 & security only, skips grade table)*:**
